@@ -1,6 +1,12 @@
+<p align="center">
+  <img src="./public/logo.png" alt="CopyIt Logo" width="80" />
+</p>
+
 # CopyIt
 
 **100% local, zero-budget website cloner** built with Node.js, Express, and Playwright. Captures complex Awwwards-tier front-ends—including Three.js `.glb`/`.gltf` 3D scenes, custom GLSL shaders, `.wasm` decoders (Draco/KTX2/Rapier), GSAP ScrollTrigger timelines, custom fonts, and streaming media—into a dual-folder `.zip` archive ready for both instant offline playback and AI-assisted Next.js refactoring.
+
+> **Live Cloned Demos:** [Lusion 3D](https://copyit-demo.vercel.app/) · [Bruno Simon 3D](https://vercel.app) | **Updates & Community:** [Telegram (@bruhcodee)](https://t.me)
 
 ---
 
