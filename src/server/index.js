@@ -1,0 +1,233 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { createJobQueue } from './jobQueue.js';
+import { createPreviewRouter } from './previewServer.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '../..');
+const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+const TEMP_JOBS_DIR = path.join(ROOT_DIR, 'temp', 'jobs');
+const DATA_DIR = path.join(ROOT_DIR, 'data');
+const PORT = Number(process.env.PORT || 3000);
+
+await fsp.mkdir(TEMP_JOBS_DIR, { recursive: true });
+await fsp.mkdir(DATA_DIR, { recursive: true });
+
+const app = express();
+app.use(express.json());
+
+const jobQueue = createJobQueue({ tempRoot: TEMP_JOBS_DIR, dataDir: DATA_DIR });
+
+function spawnDetachedCommand(cmd, args, options = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    try {
+      const child = spawn(cmd, args, {
+        detached: true,
+        stdio: 'ignore',
+        ...options
+      });
+      child.once('error', (err) => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: false, error: err.message });
+      });
+      child.unref();
+      setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: true });
+      }, 150);
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        resolve({ ok: false, error: err.message });
+      }
+    }
+  });
+}
+
+app.use(express.static(PUBLIC_DIR));
+app.use('/preview', createPreviewRouter(jobQueue));
+
+app.post('/api/clone', (req, res) => {
+  const { url, headful, waitForManualStart, scrollStepDelayMs, snapshotDomFallback } = req.body || {};
+
+  if (!url || typeof url !== 'string') {
+    return res.status(400).json({ error: 'Please provide a valid URL.' });
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url.trim().match(/^https?:\/\//i) ? url.trim() : `https://${url.trim()}`);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('Only HTTP/HTTPS URLs are supported.');
+    }
+  } catch (err) {
+    return res.status(400).json({ error: `Invalid URL: ${err.message}` });
+  }
+
+  const job = jobQueue.createJob(parsed.toString(), {
+    headful: Boolean(headful),
+    waitForManualStart: Boolean(waitForManualStart),
+    scrollStepDelayMs: Number(scrollStepDelayMs) || 450,
+    snapshotDomFallback: Boolean(snapshotDomFallback)
+  });
+
+  return res.status(202).json(job);
+});
+
+app.get('/api/queue', (_req, res) => {
+  return res.json(jobQueue.getQueueStatus());
+});
+
+app.get('/api/history', async (_req, res) => {
+  try {
+    const history = await jobQueue.getHistory();
+    return res.json(history);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/storage/purge-temp', async (_req, res) => {
+  try {
+    const result = await jobQueue.purgeTemp();
+    const history = await jobQueue.getHistory();
+    return res.json({ ...result, history });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/jobs/:jobId', async (req, res) => {
+  const snap = jobQueue.getJobSnapshot(req.params.jobId);
+  if (!snap) {
+    return res.status(404).json({ error: 'Job not found.' });
+  }
+  const [skillMarkdown, components] = await Promise.all([
+    jobQueue.readSkillMarkdown(req.params.jobId),
+    jobQueue.listNextComponents(req.params.jobId)
+  ]);
+  const liveJob = jobQueue.getJob(req.params.jobId);
+  return res.json({
+    ...snap,
+    skillMarkdown,
+    components,
+    logs: liveJob?.logs || []
+  });
+});
+
+app.get('/api/jobs/:jobId/skill', async (req, res) => {
+  const job = jobQueue.getJob(req.params.jobId);
+  if (!job) {
+    return res.status(404).json({ error: 'Clone not found.' });
+  }
+  const content = await jobQueue.readSkillMarkdown(req.params.jobId);
+  if (!content) {
+    return res.status(404).json({ error: 'SKILL.md not generated for this clone.' });
+  }
+
+  const filename = `${job.host || 'site'}-SKILL.md`;
+  res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+  if (req.query.inline !== '1') {
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  }
+  return res.send(content);
+});
+
+app.post('/api/jobs/:jobId/open-folder', async (req, res) => {
+  const job = jobQueue.getJob(req.params.jobId);
+  const targetDir = job?.outputDir || job?.jobDir;
+  if (!job || !targetDir || !fs.existsSync(targetDir)) {
+    return res.status(404).json({ error: 'Clone output folder not found on disk.' });
+  }
+
+  const cmd =
+    process.platform === 'win32'
+      ? 'explorer'
+      : process.platform === 'darwin'
+        ? 'open'
+        : 'xdg-open';
+
+  const result = await spawnDetachedCommand(cmd, [path.resolve(targetDir)]);
+  if (!result.ok) {
+    return res.status(500).json({ error: `Could not open folder: ${result.error}` });
+  }
+  return res.json({ ok: true, path: targetDir });
+});
+
+app.post('/api/jobs/:jobId/open-editor', async (req, res) => {
+  const job = jobQueue.getJob(req.params.jobId);
+  if (!job) {
+    return res.status(404).json({ error: 'Clone not found.' });
+  }
+  const baseDir = job.outputDir || job.jobDir;
+  const candidates = [
+    job.nextDir,
+    baseDir ? path.join(baseDir, '2-nextjs-app') : null,
+    baseDir ? path.join(baseDir, 'nextjs') : null
+  ].filter(Boolean);
+
+  const nextDir = candidates.find((dir) => fs.existsSync(dir));
+  if (!nextDir) {
+    return res.status(404).json({ error: '2-nextjs-app/ directory not found on disk.' });
+  }
+
+  const result = await spawnDetachedCommand('code', [path.resolve(nextDir)], {
+    shell: process.platform === 'win32'
+  });
+  if (!result.ok) {
+    return res.status(500).json({ error: `Could not launch VS Code (code): ${result.error}` });
+  }
+  return res.json({ ok: true, path: nextDir });
+});
+
+app.delete('/api/jobs/:jobId', async (req, res) => {
+  const result = await jobQueue.deleteJob(req.params.jobId);
+  if (!result.ok) {
+    return res.status(result.statusCode || 400).json({ error: result.error });
+  }
+  return res.json({ ok: true });
+});
+
+app.get('/api/jobs/:jobId/events', (req, res) => {
+  const ok = jobQueue.subscribe(req.params.jobId, res);
+  if (!ok) {
+    res.status(404).json({ error: 'Job not found.' });
+  }
+});
+
+app.post('/api/jobs/:jobId/start-capture', (req, res) => {
+  const triggered = jobQueue.triggerManualStart(req.params.jobId);
+  if (!triggered) {
+    return res.status(409).json({ error: 'Job is not currently waiting for a manual trigger.' });
+  }
+  return res.json({ ok: true });
+});
+
+app.post('/api/jobs/:jobId/cancel', (req, res) => {
+  const result = jobQueue.cancelJob(req.params.jobId);
+  if (!result.ok) {
+    return res.status(result.statusCode || 400).json({ error: result.error });
+  }
+  return res.json({ ok: true, job: result.job });
+});
+
+app.get('/api/jobs/:jobId/download', (req, res) => {
+  const job = jobQueue.getJob(req.params.jobId);
+  if (!job || job.status !== 'completed' || !fs.existsSync(job.zipPath)) {
+    return res.status(404).json({ error: 'Clone archive not available yet.' });
+  }
+
+  const filename = `${job.host}-clone.zip`;
+  return res.download(job.zipPath, filename);
+});
+
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`CopyIt server listening at http://127.0.0.1:${PORT}`);
+});

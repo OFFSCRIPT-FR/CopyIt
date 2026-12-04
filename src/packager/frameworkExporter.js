@@ -1,0 +1,1960 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import * as cheerio from 'cheerio';
+import postcss from 'postcss';
+import { rewriteHtml } from '../rewriter/htmlRewriter.js';
+
+const VOID_ELEMENTS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr'
+]);
+
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.avif', '.gif', '.ico']);
+const FONT_EXTS = new Set(['.woff2', '.woff', '.ttf', '.otf', '.eot']);
+const VIDEO_EXTS = new Set(['.mp4', '.webm', '.ogv', '.mov']);
+
+const HTML_TO_JSX_ATTRS = {
+  class: 'className',
+  for: 'htmlFor',
+  tabindex: 'tabIndex',
+  readonly: 'readOnly',
+  maxlength: 'maxLength',
+  minlength: 'minLength',
+  colspan: 'colSpan',
+  rowspan: 'rowSpan',
+  crossorigin: 'crossOrigin',
+  autocomplete: 'autoComplete',
+  autofocus: 'autoFocus',
+  autoplay: 'autoPlay',
+  playsinline: 'playsInline',
+  srcset: 'srcSet',
+  frameborder: 'frameBorder',
+  allowfullscreen: 'allowFullScreen',
+  contenteditable: 'contentEditable',
+  spellcheck: 'spellCheck',
+  enctype: 'encType',
+  novalidate: 'noValidate',
+  datetime: 'dateTime',
+  usemap: 'useMap',
+  charset: 'charSet',
+  accesskey: 'accessKey',
+  enterkeyhint: 'enterKeyHint',
+  inputmode: 'inputMode',
+  fetchpriority: 'fetchPriority',
+  imagesrcset: 'imageSrcSet',
+  imagesizes: 'imageSizes',
+  ismap: 'isMap',
+  srcdoc: 'srcDoc',
+  referrerpolicy: 'referrerPolicy',
+  inputmode: 'inputMode',
+  autocapitalize: 'autoCapitalize',
+  disablepictureinpicture: 'disablePictureInPicture',
+  disableremoteplayback: 'disableRemotePlayback',
+  popovertarget: 'popoverTarget',
+  popovertargetaction: 'popoverTargetAction',
+  // SVG attributes
+  viewbox: 'viewBox',
+  preserveaspectratio: 'preserveAspectRatio',
+  'dominant-baseline': 'dominantBaseline',
+  'text-anchor': 'textAnchor',
+  'font-size': 'fontSize',
+  'font-family': 'fontFamily',
+  'font-weight': 'fontWeight',
+  'font-style': 'fontStyle',
+  'letter-spacing': 'letterSpacing',
+  'word-spacing': 'wordSpacing',
+  'alignment-baseline': 'alignmentBaseline',
+  'baseline-shift': 'baselineShift',
+  'marker-start': 'markerStart',
+  'marker-mid': 'markerMid',
+  'marker-end': 'markerEnd',
+  'shape-rendering': 'shapeRendering',
+  'text-rendering': 'textRendering',
+  'image-rendering': 'imageRendering',
+  'pointer-events': 'pointerEvents',
+  'paint-order': 'paintOrder',
+  'vector-effect': 'vectorEffect',
+  'stroke-width': 'strokeWidth',
+  'stroke-linecap': 'strokeLinecap',
+  'stroke-linejoin': 'strokeLinejoin',
+  'stroke-dasharray': 'strokeDasharray',
+  'stroke-dashoffset': 'strokeDashoffset',
+  'stroke-miterlimit': 'strokeMiterlimit',
+  'stroke-opacity': 'strokeOpacity',
+  'fill-rule': 'fillRule',
+  'fill-opacity': 'fillOpacity',
+  'clip-rule': 'clipRule',
+  'clip-path': 'clipPath',
+  'stop-color': 'stopColor',
+  'stop-opacity': 'stopOpacity',
+  gradientunits: 'gradientUnits',
+  gradienttransform: 'gradientTransform',
+  patternunits: 'patternUnits',
+  patterntransform: 'patternTransform',
+  patterncontentunits: 'patternContentUnits',
+  maskunits: 'maskUnits',
+  maskcontentunits: 'maskContentUnits',
+  'mask-type': 'maskType',
+  filterunits: 'filterUnits',
+  filterres: 'filterRes',
+  primitiveunits: 'primitiveUnits',
+  clippathunits: 'clipPathUnits',
+  edgemode: 'edgeMode',
+  kernelmatrix: 'kernelMatrix',
+  kernelunitlength: 'kernelUnitLength',
+  basefrequency: 'baseFrequency',
+  numoctaves: 'numOctaves',
+  surfacescale: 'surfaceScale',
+  specularconstant: 'specularConstant',
+  specularexponent: 'specularExponent',
+  diffuseconstant: 'diffuseConstant',
+  pointsatx: 'pointsAtX',
+  pointsaty: 'pointsAtY',
+  pointsatz: 'pointsAtZ',
+  limitingconeangle: 'limitingConeAngle',
+  targetx: 'targetX',
+  targety: 'targetY',
+  markerunits: 'markerUnits',
+  markerwidth: 'markerWidth',
+  markerheight: 'markerHeight',
+  refx: 'refX',
+  refy: 'refY',
+  spreadmethod: 'spreadMethod',
+  textlength: 'textLength',
+  lengthadjust: 'lengthAdjust',
+  startoffset: 'startOffset',
+  repeatcount: 'repeatCount',
+  repeatdur: 'repeatDur',
+  attributename: 'attributeName',
+  attributetype: 'attributeType',
+  calcmode: 'calcMode',
+  keytimes: 'keyTimes',
+  keysplines: 'keySplines',
+  tablevalues: 'tableValues',
+  stitchtiles: 'stitchTiles',
+  preservealpha: 'preserveAlpha',
+  xchannelselector: 'xChannelSelector',
+  ychannelselector: 'yChannelSelector',
+  'xmlns:xlink': 'xmlnsXlink',
+  'xlink:href': 'xlinkHref',
+  'xml:space': 'xmlSpace',
+  'color-interpolation-filters': 'colorInterpolationFilters',
+  'flood-opacity': 'floodOpacity',
+  'flood-color': 'floodColor',
+  stddeviation: 'stdDeviation',
+  pathlength: 'pathLength'
+};
+
+const SVG_TAG_CASE_MAP = {
+  clippath: 'clipPath',
+  lineargradient: 'linearGradient',
+  radialgradient: 'radialGradient',
+  textpath: 'textPath',
+  foreignobject: 'foreignObject',
+  feblend: 'feBlend',
+  fecolormatrix: 'feColorMatrix',
+  fecomponenttransfer: 'feComponentTransfer',
+  fecomposite: 'feComposite',
+  feconvolvematrix: 'feConvolveMatrix',
+  fediffuselighting: 'feDiffuseLighting',
+  fedisplacementmap: 'feDisplacementMap',
+  fedistantlight: 'feDistantLight',
+  fedropshadow: 'feDropShadow',
+  feflood: 'feFlood',
+  fefunca: 'feFuncA',
+  fefuncb: 'feFuncB',
+  fefuncg: 'feFuncG',
+  fefuncr: 'feFuncR',
+  fegaussianblur: 'feGaussianBlur',
+  feimage: 'feImage',
+  femerge: 'feMerge',
+  femergenode: 'feMergeNode',
+  femorphology: 'feMorphology',
+  feoffset: 'feOffset',
+  fepointlight: 'fePointLight',
+  fespecularlighting: 'feSpecularLighting',
+  fespotlight: 'feSpotLight',
+  fetile: 'feTile',
+  feturbulence: 'feTurbulence',
+  animatemotion: 'animateMotion',
+  animatetransform: 'animateTransform'
+};
+
+const SKIPPED_BODY_TAGS = new Set([
+  'script',
+  'noscript',
+  'link',
+  'meta',
+  'next-route-announcer',
+  'nextjs-portal'
+]);
+
+const CUSTOM_ATTR_ALLOWLIST = new Set([
+  'transition',
+  'command',
+  'commandfor',
+  'closedby'
+]);
+
+const SKIPPED_SCRIPT_PATTERNS = [
+  'googletagmanager.com',
+  'google-analytics.com',
+  'gtag(',
+  'datalayer',
+  'fbq(',
+  'hotjar',
+  'clarity.ms',
+  'sentry',
+  'plausible',
+  'cast_sender',
+  '/_next/static/',
+  '/_app/immutable/',
+  '__sveltekit_',
+  '/_nuxt/',
+  'window.__nuxt',
+  'transcend-cdn.com',
+  'airgap.js',
+  'window.airgap',
+  '__tcfapi',
+  '/_vercel/speed-insights',
+  '/_vercel/insights',
+  '/cdn-cgi/',
+  'challenge-platform',
+  'turbopack'
+];
+
+const EXECUTABLE_SCRIPT_TYPES = new Set([
+  '',
+  'text/javascript',
+  'application/javascript',
+  'application/ecmascript',
+  'text/ecmascript',
+  'module'
+]);
+
+function isShaderScriptNode(node) {
+  const tag = (node?.name || '').toLowerCase();
+  if (tag !== 'script' && node?.type !== 'script') return false;
+  const type = String(node?.attribs?.type || '').trim().toLowerCase();
+  return type.startsWith('x-shader/') || type === 'text/glsl' || type === 'application/x-glsl';
+}
+
+function isSkippedScriptForNextApp(src, type, inlineCode) {
+  const t = (type || '').trim().toLowerCase();
+  if (!EXECUTABLE_SCRIPT_TYPES.has(t)) return true;
+  const combined = `${src || ''}\n${inlineCode || ''}`.toLowerCase();
+  return SKIPPED_SCRIPT_PATTERNS.some((p) => combined.includes(p));
+}
+
+function cleanAssetFileName(localPath, usedNames) {
+  const ext = path.posix.extname(localPath).toLowerCase();
+  const rawBase = path.posix.basename(localPath, ext);
+  // Strip optional -<10hex> deduplication hash when clean name is free
+  const stripped = rawBase.replace(/-[0-9a-f]{10}$/i, '').replace(/[^a-zA-Z0-9._-]/g, '_') || 'asset';
+  let candidate = `${stripped}${ext}`;
+  let idx = 2;
+  while (usedNames.has(candidate.toLowerCase())) {
+    candidate = `${stripped}-${idx++}${ext}`;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
+/**
+ * Copies captured images -> `public/images/` and fonts -> `public/fonts/`
+ * and returns a lookup map from `_assets/...` to `/images/...`, `/fonts/...`, or `/_assets/...`.
+ */
+async function organizeNextPublicAssets({ siteDir, nextDir, manifest }) {
+  const imagesDir = path.join(nextDir, 'public', 'images');
+  const fontsDir = path.join(nextDir, 'public', 'fonts');
+  const videosDir = path.join(nextDir, 'public', 'videos');
+  await fsp.mkdir(imagesDir, { recursive: true });
+  await fsp.mkdir(fontsDir, { recursive: true });
+  await fsp.mkdir(videosDir, { recursive: true });
+
+  const localPathToPublic = new Map();
+  const urlToPublic = new Map();
+  const usedImageNames = new Set();
+  const usedFontNames = new Set();
+  const usedVideoNames = new Set();
+  let imageCount = 0;
+  let fontCount = 0;
+  let videoCount = 0;
+
+  for (const entry of manifest.values()) {
+    const localRel = String(entry.localPath || '').replace(/^\.\//, '');
+    if (!localRel) continue;
+
+    const absSource = path.join(siteDir, localRel);
+    if (!fs.existsSync(absSource)) continue;
+
+    let publicRef = `/${localRel}`;
+    const ext = path.posix.extname(localRel).toLowerCase();
+    if (IMAGE_EXTS.has(ext)) {
+      const cleanName = cleanAssetFileName(localRel, usedImageNames);
+      await fsp.copyFile(absSource, path.join(imagesDir, cleanName));
+      publicRef = `/images/${cleanName}`;
+      localPathToPublic.set(localRel, publicRef);
+      imageCount++;
+    } else if (FONT_EXTS.has(ext)) {
+      const cleanName = cleanAssetFileName(localRel, usedFontNames);
+      await fsp.copyFile(absSource, path.join(fontsDir, cleanName));
+      publicRef = `/fonts/${cleanName}`;
+      localPathToPublic.set(localRel, publicRef);
+      fontCount++;
+    } else if (VIDEO_EXTS.has(ext)) {
+      const cleanName = cleanAssetFileName(localRel, usedVideoNames);
+      await fsp.copyFile(absSource, path.join(videosDir, cleanName));
+      publicRef = `/videos/${cleanName}`;
+      localPathToPublic.set(localRel, publicRef);
+      videoCount++;
+    } else {
+      localPathToPublic.set(localRel, publicRef);
+    }
+
+    if (entry.url) {
+      urlToPublic.set(entry.url, publicRef);
+    }
+  }
+
+  return { localPathToPublic, urlToPublic, imageCount, fontCount, videoCount };
+}
+
+function resolvePublicAssetRef(rawVal, localPathToPublic, fromCssLocalPath = null, inCss = false, urlToPublic = null) {
+  if (!rawVal || typeof rawVal !== 'string') return rawVal;
+  const trimmed = rawVal.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:') || trimmed.startsWith('#')) {
+    return rawVal;
+  }
+
+  if (urlToPublic && urlToPublic.has(trimmed)) {
+    return urlToPublic.get(trimmed);
+  }
+
+  // Resolve relative CSS paths (e.g., ../fonts/font.woff2 inside _assets/host/css/app.css)
+  if (fromCssLocalPath && !trimmed.startsWith('./_assets/') && !trimmed.startsWith('/_assets/') && !/^https?:\/\//i.test(trimmed)) {
+    const cssDir = path.posix.dirname(fromCssLocalPath);
+    const normalized = path.posix.normalize(path.posix.join(cssDir, trimmed.split('?')[0].split('#')[0]));
+    if (localPathToPublic.has(normalized)) {
+      return localPathToPublic.get(normalized);
+    }
+    // Never return relative ./ or ../ to app/globals.css — Webpack treats relative URLs as module imports
+    const rootClean = normalized.replace(/^(\.\.\/|\.\/)+/, '').replace(/^\/+/, '');
+    return `/${rootClean}`;
+  }
+
+  const assetsIdx = trimmed.lastIndexOf('_assets/');
+  if (assetsIdx !== -1) {
+    const rel = trimmed.slice(assetsIdx).split('?')[0].split('#')[0];
+    if (localPathToPublic.has(rel)) {
+      return localPathToPublic.get(rel);
+    }
+    return `/${rel}`;
+  }
+
+  const cloneIdx = trimmed.lastIndexOf('_clone/');
+  if (cloneIdx !== -1) {
+    return `/${trimmed.slice(cloneIdx)}`;
+  }
+
+  // Ensure inline <style> relative URLs in globals.css also start with '/' so Webpack skips bundling them
+  if (inCss && !trimmed.startsWith('/') && !/^https?:\/\//i.test(trimmed)) {
+    return `/${trimmed.replace(/^(\.\.\/|\.\/)+/, '')}`;
+  }
+
+  return rawVal;
+}
+
+function rewriteSrcsetPublic(srcset, localPathToPublic) {
+  return srcset
+    .split(',')
+    .map((entry) => {
+      const trimmed = entry.trim();
+      if (!trimmed) return entry;
+      const parts = trimmed.split(/\s+/);
+      parts[0] = resolvePublicAssetRef(parts[0], localPathToPublic);
+      return parts.join(' ');
+    })
+    .join(', ');
+}
+
+function cssPropToCamelCase(prop) {
+  const trimmed = prop.trim();
+  if (trimmed.startsWith('--')) return trimmed;
+  return trimmed
+    .toLowerCase()
+    .replace(/^-ms-/, 'ms-')
+    .replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+}
+
+function parseInlineStyleObject(styleStr, localPathToPublic) {
+  const result = {};
+  if (!styleStr || typeof styleStr !== 'string') return result;
+
+  const declarations = [];
+  let current = '';
+  let quote = null;
+  let parenDepth = 0;
+
+  for (let i = 0; i < styleStr.length; i++) {
+    const ch = styleStr[i];
+    if (quote) {
+      current += ch;
+      if (ch === quote && styleStr[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === '(') {
+      parenDepth++;
+      current += ch;
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+      current += ch;
+    } else if (ch === ';' && parenDepth === 0) {
+      if (current.trim()) declarations.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) declarations.push(current.trim());
+
+  for (const decl of declarations) {
+    const colonIdx = decl.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const rawProp = decl.slice(0, colonIdx).trim();
+    const rawVal = decl.slice(colonIdx + 1).trim();
+    if (!rawProp || !rawVal) continue;
+    const key = cssPropToCamelCase(rawProp);
+    const val = rawVal.replace(/url\((['"]?)([^'")]+)\1\)/gi, (_, q, u) => {
+      return `url(${q}${resolvePublicAssetRef(u, localPathToPublic)}${q})`;
+    });
+    result[key] = val;
+  }
+
+  return result;
+}
+
+function escapeJsxText(text) {
+  return text.replace(/[{}<>]/g, (ch) => {
+    if (ch === '{') return "{'{'}";
+    if (ch === '}') return "{'}'}";
+    if (ch === '<') return '&lt;';
+    return '&gt;';
+  });
+}
+
+function isValidJsxAttrName(name) {
+  return /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(name);
+}
+
+const BOOLEAN_ATTRS = new Set([
+  'disabled',
+  'checked',
+  'muted',
+  'loop',
+  'controls',
+  'autoplay',
+  'playsinline',
+  'hidden',
+  'required',
+  'readonly',
+  'allowfullscreen',
+  'novalidate',
+  'open',
+  'selected',
+  'multiple',
+  'itemscope',
+  'disablepictureinpicture',
+  'disableremoteplayback'
+]);
+
+const NUMERIC_JSX_ATTRS = new Set([
+  'tabIndex',
+  'colSpan',
+  'rowSpan',
+  'maxLength',
+  'minLength',
+  'aria-level',
+  'aria-posinset',
+  'aria-setsize',
+  'aria-rowcount',
+  'aria-colcount',
+  'aria-rowindex',
+  'aria-colindex',
+  'aria-rowspan',
+  'aria-colspan',
+  'rows',
+  'cols',
+  'start',
+  'span',
+  'size',
+  'results',
+  'high',
+  'low',
+  'optimum'
+]);
+
+function toSvgCamelCaseAttr(lowerKey) {
+  if (HTML_TO_JSX_ATTRS[lowerKey]) return HTML_TO_JSX_ATTRS[lowerKey];
+  if (lowerKey.startsWith('data-') || lowerKey.startsWith('aria-') || lowerKey.includes(':')) return lowerKey;
+  if (!lowerKey.includes('-')) return lowerKey;
+  return lowerKey.replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+}
+
+function serializeAttributes(attribs, tagName, localPathToPublic, contextState, depth = 3, inSvg = false) {
+  const parts = [];
+  const customSpread = {};
+  for (const [rawKey, rawVal] of Object.entries(attribs || {})) {
+    const lowerKey = rawKey.toLowerCase();
+    if (lowerKey.startsWith('on') && lowerKey.length > 2) continue;
+
+    if (lowerKey === 'style') {
+      const styleObj = parseInlineStyleObject(rawVal, localPathToPublic);
+      // Reveal top-level component roots that were SSR-hidden (opacity: 0 / visibility: hidden) waiting for hydration/preloaders
+      if (depth === 3 && contextState?.revealHiddenRoot) {
+        if (styleObj.opacity === '0') styleObj.opacity = '1';
+        if (styleObj.visibility === 'hidden') styleObj.visibility = 'visible';
+      }
+      const keys = Object.keys(styleObj);
+      if (keys.length > 0) {
+        const hasCssVars = keys.some((k) => k.startsWith('--'));
+        if (hasCssVars) {
+          if (contextState) contextState.needsCssPropertiesType = true;
+          parts.push(`style={${JSON.stringify(styleObj)} as CSSProperties}`);
+        } else {
+          parts.push(`style={${JSON.stringify(styleObj)}}`);
+        }
+      }
+      continue;
+    }
+
+    const isFormControl = tagName === 'input' || tagName === 'textarea' || tagName === 'select';
+    let jsxKey = HTML_TO_JSX_ATTRS[lowerKey] || (inSvg ? toSvgCamelCaseAttr(lowerKey) : rawKey);
+    if (isFormControl && lowerKey === 'value') {
+      jsxKey = 'defaultValue';
+    } else if (isFormControl && lowerKey === 'checked') {
+      jsxKey = 'defaultChecked';
+    }
+    if (!isValidJsxAttrName(jsxKey)) continue;
+
+    let value = rawVal;
+    if (
+      lowerKey === 'src' ||
+      lowerKey === 'href' ||
+      lowerKey === 'poster' ||
+      lowerKey === 'data-src' ||
+      lowerKey === 'url' ||
+      lowerKey === 'ios-src' ||
+      lowerKey === 'environment-image' ||
+      lowerKey === 'skybox-image' ||
+      lowerKey === 'data-poster' ||
+      lowerKey === 'data-url'
+    ) {
+      if (typeof value === 'string' && value.trim() === '' && lowerKey !== 'href') {
+        continue;
+      }
+      value = resolvePublicAssetRef(value, localPathToPublic, null, false, contextState?.urlToPublic || null);
+      if (lowerKey === 'src' && typeof value === 'string' && value.trim() === '') {
+        continue;
+      }
+    } else if (lowerKey === 'srcset' || lowerKey === 'data-srcset' || lowerKey === 'imagesrcset') {
+      if (typeof value === 'string' && value.trim() === '') {
+        continue;
+      }
+      value = rewriteSrcsetPublic(value, localPathToPublic);
+    }
+
+    if (CUSTOM_ATTR_ALLOWLIST.has(lowerKey)) {
+      customSpread[jsxKey] = value;
+      continue;
+    }
+
+    if (BOOLEAN_ATTRS.has(lowerKey) && (value === '' || value === 'true' || String(value).toLowerCase() === lowerKey)) {
+      parts.push(jsxKey);
+    } else if (NUMERIC_JSX_ATTRS.has(jsxKey) && /^-?\d+$/.test(String(value).trim())) {
+      parts.push(`${jsxKey}={${Number(value)}}`);
+    } else if (typeof value === 'string' && !value.includes('"') && !value.includes('\n') && !value.includes('\r')) {
+      parts.push(`${jsxKey}="${value}"`);
+    } else {
+      parts.push(`${jsxKey}={${JSON.stringify(value)}}`);
+    }
+  }
+  if (Object.keys(customSpread).length > 0) {
+    parts.push(`{...(${JSON.stringify(customSpread)} as Record<string, string>)}`);
+  }
+  return parts.length > 0 ? ' ' + parts.join(' ') : '';
+}
+
+/**
+ * Formats HTML DOM nodes into clean, 2-space-indented TypeScript JSX.
+ */
+function convertNodeToFormattedJsx($, node, localPathToPublic, depth = 3, contextState = null, inSvg = false) {
+  if (!node) return '';
+  const indent = '  '.repeat(depth);
+
+  if (node.type === 'text') {
+    const collapsed = (node.data || '').replace(/\s+/g, ' ').trim();
+    if (!collapsed) return '';
+    return `${indent}${escapeJsxText(collapsed)}`;
+  }
+
+  if (node.type === 'comment') return '';
+  if (node.type !== 'tag' && node.type !== 'script' && node.type !== 'style') return '';
+
+  const rawTagName = (node.name || '').toLowerCase();
+  if (!rawTagName || !/^[a-z][a-z0-9-]*$/i.test(rawTagName)) return '';
+  if (rawTagName === 'script') {
+    if (!isShaderScriptNode(node)) return '';
+    const attrs = serializeAttributes(node.attribs, rawTagName, localPathToPublic, contextState, depth, false);
+    const shaderCode = $(node).html() || '';
+    return `${indent}<script${attrs} dangerouslySetInnerHTML={{ __html: ${JSON.stringify(shaderCode)} }} />`;
+  }
+  if (SKIPPED_BODY_TAGS.has(rawTagName)) return '';
+
+  const nextInSvg = inSvg || rawTagName === 'svg';
+  const tagName = nextInSvg ? SVG_TAG_CASE_MAP[rawTagName] || rawTagName : rawTagName;
+  const attrs = serializeAttributes(node.attribs, rawTagName, localPathToPublic, contextState, depth, nextInSvg);
+
+  if (rawTagName === 'style') {
+    const css = $(node).html() || '';
+    return `${indent}<style${attrs} dangerouslySetInnerHTML={{ __html: ${JSON.stringify(css)} }} />`;
+  }
+
+  if (VOID_ELEMENTS.has(rawTagName)) {
+    return `${indent}<${tagName}${attrs} />`;
+  }
+
+  if (rawTagName === 'textarea') {
+    const textContent = $(node).text() || '';
+    const hasValueAttr = node.attribs && Object.keys(node.attribs).some((k) => k.toLowerCase() === 'value');
+    return `${indent}<textarea${attrs}${!hasValueAttr && textContent ? ` defaultValue={${JSON.stringify(textContent)}}` : ''} />`;
+  }
+
+  const meaningfulChildren = (node.children || []).filter((c) => {
+    if (c.type === 'comment') return false;
+    if (c.type === 'text') return Boolean((c.data || '').trim());
+    if (c.type === 'script') return isShaderScriptNode(c);
+    if (c.type === 'tag') {
+      const t = (c.name || '').toLowerCase();
+      if (t === 'script') return isShaderScriptNode(c);
+      return !SKIPPED_BODY_TAGS.has(t);
+    }
+    return c.type === 'style';
+  });
+
+  if (meaningfulChildren.length === 0) {
+    return `${indent}<${tagName}${attrs} />`;
+  }
+
+  // Keep short inline-text elements on one clean line
+  if (meaningfulChildren.length === 1 && meaningfulChildren[0].type === 'text') {
+    const text = escapeJsxText((meaningfulChildren[0].data || '').replace(/\s+/g, ' ').trim());
+    if (text.length <= 100) {
+      return `${indent}<${tagName}${attrs}>${text}</${tagName}>`;
+    }
+  }
+
+  const renderedChildren = meaningfulChildren
+    .map((child) => convertNodeToFormattedJsx($, child, localPathToPublic, depth + 1, contextState, nextInSvg))
+    .filter(Boolean)
+    .join('\n');
+
+  if (!renderedChildren) {
+    return `${indent}<${tagName}${attrs} />`;
+  }
+
+  return `${indent}<${tagName}${attrs}>\n${renderedChildren}\n${indent}</${tagName}>`;
+}
+
+function isTransparentWrapper($, node) {
+  if (!node || node.type !== 'tag') return false;
+  const tag = (node.name || '').toLowerCase();
+  if (tag !== 'div') return false;
+  const attribs = node.attribs || {};
+  for (const [k, v] of Object.entries(attribs)) {
+    const lk = k.toLowerCase();
+    if (lk === 'style') {
+      const compact = String(v || '').replace(/\s+/g, '').replace(/;$/, '').toLowerCase();
+      if (compact && compact !== 'display:contents') return false;
+      continue;
+    }
+    if (v !== '' || lk === 'class' || lk === 'id' || lk === 'role' || lk.startsWith('data-') || lk.startsWith('aria-')) {
+      if (lk === 'id' && !v) continue;
+      if (lk === 'class' && !String(v || '').trim()) continue;
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Splits `<body>` into semantic TypeScript components while preserving styled
+ * container wrappers (e.g. `mx-auto w-[80%]`, `#__next`, `<main class="...">`, `display:flex` shells)
+ * inside `app/page.tsx` so page widths, centering, and outer padding remain exact.
+ */
+function extractPageTree($) {
+  const body = $('body');
+  if (body.length === 0) return [];
+
+  const isSkippable = (n) => {
+    if (!n) return true;
+    if (n.type === 'comment') return true;
+    if (n.type === 'text') return !(n.data || '').trim();
+    if (n.type === 'script') return !isShaderScriptNode(n);
+    if (n.type === 'tag') {
+      const t = (n.name || '').toLowerCase();
+      if (t === 'script') return !isShaderScriptNode(n);
+      return SKIPPED_BODY_TAGS.has(t);
+    }
+    return false;
+  };
+
+  function buildSubtree(node, depth = 0) {
+    if (isSkippable(node) || (node.type !== 'tag' && !isShaderScriptNode(node))) return [];
+    const tag = (node.name || '').toLowerCase();
+    if (depth > 8) return [{ kind: 'component', node }];
+
+    const rawChildren = ($(node).children().toArray() || []).filter(
+      (n) => !isSkippable(n) && (n.type === 'tag' || isShaderScriptNode(n))
+    );
+
+    if (isTransparentWrapper($, node)) {
+      if (rawChildren.length === 0) return [];
+      return rawChildren.flatMap((c) => buildSubtree(c, depth + 1));
+    }
+
+    if ((tag === 'div' || tag === 'main') && !node.attribs?.role && rawChildren.length > 0) {
+      const childItems = rawChildren.flatMap((c) => buildSubtree(c, depth + 1));
+      const hasNestedWrapper = childItems.some((item) => item.kind === 'wrapper');
+      const hasPageLandmarkChild = childItems.some(
+        (item) =>
+          item.kind === 'component' &&
+          ['header', 'section', 'article', 'footer', 'main'].includes(
+            (item.node?.name || '').toLowerCase()
+          )
+      );
+      const isAppRootShell = /^(?:__next|app|root)$/i.test(node.attribs?.id || '');
+      if (hasNestedWrapper || hasPageLandmarkChild || tag === 'main' || (isAppRootShell && childItems.length >= 2)) {
+        if (childItems.length >= 2 || hasNestedWrapper || tag === 'main') {
+          return [{ kind: 'wrapper', node, children: childItems }];
+        }
+      }
+    }
+
+    return [{ kind: 'component', node }];
+  }
+
+  const topNodes = (body.children().toArray() || []).filter(
+    (n) => !isSkippable(n) && (n.type === 'tag' || isShaderScriptNode(n))
+  );
+  return topNodes.flatMap((n) => buildSubtree(n, 0));
+}
+
+function toPascalCase(raw) {
+  const words = String(raw || '')
+    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4);
+  if (words.length === 0) return '';
+  const joined = words
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join('');
+  return /^[A-Za-z]/.test(joined) ? joined : `Section${joined}`;
+}
+
+function deriveSemanticComponentName($, node, state, usedNames) {
+  const tag = (node.name || 'section').toLowerCase();
+  let base = '';
+  const ariaLabel = node.attribs?.['aria-label'] || '';
+  const idAttr = node.attribs?.id || '';
+  const hasH1 = $(node).find('h1').length > 0;
+  const textLen = $(node).text().trim().length;
+  const ariaHidden = String(node.attribs?.['aria-hidden'] || '').toLowerCase() === 'true';
+  const styleRaw = String(node.attribs?.style || '');
+  const isVisuallyHidden =
+    ariaHidden ||
+    /\bsr-only\b|\bvisually-hidden\b/i.test(node.attribs?.class || '') ||
+    (/clip\s*:\s*rect\(\s*0/i.test(styleRaw) && /width\s*:\s*1px/i.test(styleRaw));
+  const isTinyOrUtility =
+    tag === 'aside' ||
+    tag === 'iframe' ||
+    tag === 'script' ||
+    isVisuallyHidden ||
+    (tag === 'div' && $(node).find('nav').length > 0 && !hasH1 && textLen < 600) ||
+    /announcement|cookie|consent|chat|banner/i.test(`${ariaLabel} ${idAttr} ${node.attribs?.class || ''}`) ||
+    (textLen === 0 && $(node).find('img, svg, canvas, video, h1, h2').length === 0);
+
+  if (tag === 'header') {
+    base = 'Header';
+    state.hasHeader = true;
+  } else if (tag === 'nav' && !state.hasHeader && /main|primary|site/i.test(ariaLabel)) {
+    base = 'Header';
+    state.hasHeader = true;
+  } else if (tag === 'div' && $(node).find('nav').length > 0 && !hasH1 && textLen < 600 && !state.hasHeader) {
+    base = 'Navbar';
+    state.hasHeader = true;
+  } else if (tag === 'footer') {
+    base = 'Footer';
+  } else if (!state.hasHero && tag !== 'nav' && !isVisuallyHidden && (hasH1 || !isTinyOrUtility)) {
+    base = 'Hero';
+    state.hasHero = true;
+  } else {
+    const headingText = $(node).find('h1, h2, h3').first().text().trim();
+
+    if (idAttr && !/^(radix|headlessui|section-\d+|comp-)/i.test(idAttr)) {
+      base = toPascalCase(idAttr);
+    }
+    if (!base && ariaLabel) {
+      base = toPascalCase(ariaLabel);
+    }
+    if (!base && headingText && headingText.length <= 48) {
+      base = toPascalCase(headingText);
+    }
+    if (!base) {
+      base = tag === 'nav' ? 'Navigation' : `Section${state.sectionIndex++}`;
+    }
+  }
+
+  let candidate = base;
+  let counter = 2;
+  while (usedNames.has(candidate)) {
+    candidate = `${base}${counter++}`;
+  }
+  usedNames.add(candidate);
+  return candidate;
+}
+
+/**
+ * Formats CSS AST nodes cleanly with 2-space indentation while preserving
+ * nested rules, nested at-rules (CSS Nesting), and cascade order.
+ */
+function formatCssNode(node, indent = '') {
+  if (node.type === 'rule') {
+    const parts = [];
+    node.each((child) => {
+      if (child.type === 'decl') {
+        parts.push(`${indent}  ${child.prop}: ${child.value}${child.important ? ' !important' : ''};`);
+      } else if (child.type === 'rule' || child.type === 'atrule') {
+        const nested = formatCssNode(child, `${indent}  `);
+        if (nested) parts.push(nested);
+      }
+    });
+    if (parts.length === 0) return '';
+    return `${indent}${node.selector.replace(/\s+/g, ' ').trim()} {\n${parts.join('\n')}\n${indent}}`;
+  }
+
+  if (node.type === 'atrule') {
+    const params = node.params ? ` ${node.params.replace(/\s+/g, ' ').trim()}` : '';
+    if (!node.nodes) {
+      return `${indent}@${node.name}${params};`;
+    }
+    if (node.nodes.length === 0) {
+      return `${indent}@${node.name}${params} {}`;
+    }
+    const hasOnlyDecls = node.nodes.every((c) => c.type === 'decl');
+    const parts = [];
+    node.each((child) => {
+      if (child.type === 'decl') {
+        parts.push(`${indent}  ${child.prop}: ${child.value}${child.important ? ' !important' : ''};`);
+      } else if (child.type === 'rule' || child.type === 'atrule') {
+        const nested = formatCssNode(child, `${indent}  `);
+        if (nested) parts.push(nested);
+      }
+    });
+    if (parts.length === 0) {
+      return node.name?.toLowerCase() === 'layer' ? `${indent}@${node.name}${params} {}` : '';
+    }
+    return `${indent}@${node.name}${params} {\n${parts.join(hasOnlyDecls ? '\n' : '\n\n')}\n${indent}}`;
+  }
+
+  return '';
+}
+
+async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manifest, localPathToPublic, urlToPublic = null }) {
+  const cssSources = [];
+  const seenCssPaths = new Set();
+  const seenInlineCss = new Set();
+  let totalBytes = 0;
+
+  // 1. Collect inline <style> and <link rel="stylesheet"> in exact DOM document order
+  // so @layer declarations, resets, and overrides retain original cascade priority.
+  const docs = fallbackDoc && fallbackDoc !== $ ? [fallbackDoc, $] : [$];
+  for (const doc of docs) {
+    doc('head style, head link[rel="stylesheet"], body style, body link[rel="stylesheet"]').each((_, el) => {
+      const tag = (el.tagName || '').toLowerCase();
+      if (tag === 'style') {
+        const raw = doc(el).html() || '';
+        const trimmed = raw.trim();
+        if (trimmed && !seenInlineCss.has(trimmed)) {
+          seenInlineCss.add(trimmed);
+          cssSources.push({ kind: 'inline', css: raw, localPath: null });
+        }
+        return;
+      }
+
+      const href = (doc(el).attr('href') || '').trim();
+      if (!href) return;
+      const relPath = href.split('?')[0].split('#')[0].replace(/^\.\//, '').replace(/^\/+/, '');
+      if (!relPath || seenCssPaths.has(relPath)) return;
+      seenCssPaths.add(relPath);
+      cssSources.push({ kind: 'file', localPath: relPath });
+    });
+  }
+
+  // Read DOM-ordered stylesheet files
+  const loadedSources = [];
+  for (const src of cssSources) {
+    if (src.kind === 'inline') {
+      totalBytes += src.css.length;
+      loadedSources.push({ css: src.css, localPath: null });
+      continue;
+    }
+    try {
+      const raw = await fsp.readFile(path.join(siteDir, src.localPath), 'utf8');
+      totalBytes += raw.length;
+      loadedSources.push({ css: raw, localPath: src.localPath });
+    } catch {}
+  }
+
+  // 2. Append any captured CSS files from manifest not directly linked in HTML (e.g. dynamic chunks)
+  for (const entry of manifest.values()) {
+    if (totalBytes > 8 * 1024 * 1024) break;
+    const relPath = String(entry.localPath || '').replace(/^\.\//, '');
+    if (!relPath || !relPath.toLowerCase().endsWith('.css') || seenCssPaths.has(relPath)) continue;
+    try {
+      const raw = await fsp.readFile(path.join(siteDir, relPath), 'utf8');
+      seenCssPaths.add(relPath);
+      totalBytes += raw.length;
+      loadedSources.push({ css: raw, localPath: relPath });
+    } catch {}
+  }
+
+  const importBlocks = [];
+  const orderedBlocks = [];
+
+  const cssVars = new Map();
+  const colors = new Set();
+  const fonts = new Set();
+  const borderRadii = new Set();
+
+  const GENERIC_FONT_KEYWORDS = new Set([
+    'inherit',
+    'initial',
+    'unset',
+    'revert',
+    'none',
+    'sans-serif',
+    'serif',
+    'monospace',
+    'cursive',
+    'fantasy',
+    'system-ui',
+    '-apple-system',
+    'blinkmacsystemfont',
+    'ui-sans-serif',
+    'ui-serif',
+    'ui-monospace'
+  ]);
+
+  for (const src of loadedSources) {
+    const rewrittenCss = src.css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (_, q, u) => {
+      const mapped = resolvePublicAssetRef(u, localPathToPublic, src.localPath, true, urlToPublic);
+      return `url(${q}${mapped}${q})`;
+    });
+
+    try {
+      const ast = postcss.parse(rewrittenCss);
+      ast.each((node) => {
+        if (node.type === 'atrule' && node.name.toLowerCase() === 'charset') {
+          return;
+        }
+
+        if (node.type === 'atrule' && node.name.toLowerCase() === 'import') {
+          const formattedImport = formatCssNode(node);
+          if (formattedImport) importBlocks.push(formattedImport);
+          return;
+        }
+
+        node.walkDecls?.((d) => {
+          if (d.prop.startsWith('--') && cssVars.size < 60 && !d.prop.startsWith('--tw-')) {
+            if (node.type === 'rule' && /(^|,)\s*(:root|:host)\s*(,|$)/.test(node.selector)) {
+              cssVars.set(d.prop, d.value.trim());
+            }
+          }
+          if (d.prop === 'font-family') {
+            for (const part of d.value.split(',')) {
+              const fam = part.replace(/['"]/g, '').trim();
+              if (
+                fam &&
+                !fam.includes('var(') &&
+                !GENERIC_FONT_KEYWORDS.has(fam.toLowerCase()) &&
+                fonts.size < 20
+              ) {
+                fonts.add(fam);
+                break;
+              }
+            }
+          }
+          if (d.prop === 'border-radius') {
+            const rad = d.value.trim();
+            if (rad && rad !== '0' && rad !== '0px' && !rad.includes('inherit') && borderRadii.size < 12) {
+              borderRadii.add(rad);
+            }
+          }
+          const hexMatches = d.value.match(/#[0-9a-fA-F]{3,8}\b/g);
+          if (hexMatches) {
+            for (const h of hexMatches) {
+              if (colors.size >= 24) break;
+              const norm = h.toLowerCase();
+              if (norm.length === 4 || norm.length === 7) colors.add(norm);
+            }
+          }
+        });
+
+        const formatted = formatCssNode(node);
+        if (formatted) orderedBlocks.push(formatted);
+      });
+    } catch {
+      if (rewrittenCss.trim()) orderedBlocks.push(rewrittenCss.trim());
+    }
+  }
+
+  const sections = [];
+  if (importBlocks.length > 0) {
+    sections.push(`/* === External Imports === */\n\n${importBlocks.join('\n')}`);
+  }
+  if (orderedBlocks.length > 0) {
+    sections.push(`/* === Site Styles (Cascade Order Preserved) === */\n\n${orderedBlocks.join('\n\n')}`);
+  }
+
+  const globalsCss =
+    sections.join('\n\n') ||
+    `/* === Base Styles === */\n\nhtml,\nbody {\n  margin: 0;\n  padding: 0;\n}\n`;
+
+  return {
+    globalsCss: `${globalsCss}\n`,
+    cssVars: Array.from(cssVars.entries()),
+    colors: Array.from(colors),
+    fonts: Array.from(fonts),
+    borderRadii: Array.from(borderRadii)
+  };
+}
+
+function detectStack({ htmlContent, manifest }) {
+  const stack = new Set();
+  const lowerHtml = htmlContent.toLowerCase();
+  const manifestUrls = Array.from(manifest.keys()).map((u) => u.toLowerCase());
+  const allStrings = [lowerHtml, ...manifestUrls].join('\n');
+
+  if (allStrings.includes('three') || manifestUrls.some((u) => /\.(glb|gltf|ktx2|bin)(\?|$)/.test(u))) {
+    stack.add('Three.js / WebGL 3D');
+  }
+  if (allStrings.includes('spline-viewer') || allStrings.includes('splinetool') || manifestUrls.some((u) => /\.splinecode(\?|$)/.test(u))) {
+    stack.add('Spline 3D');
+  }
+  if (manifestUrls.some((u) => /\.(glsl|vert|frag)(\?|$)/.test(u)) || lowerHtml.includes('<canvas') || lowerHtml.includes('x-shader/')) {
+    stack.add('Custom WebGL / GLSL Shaders');
+  }
+  if (allStrings.includes('draco') || allStrings.includes('basis') || manifestUrls.some((u) => u.includes('.wasm'))) {
+    stack.add('WebAssembly (Draco / Basis / Physics WASM)');
+  }
+  if (allStrings.includes('gsap') || allStrings.includes('scrolltrigger')) {
+    stack.add('GSAP / ScrollTrigger');
+  }
+  if (allStrings.includes('lenis')) {
+    stack.add('Lenis Smooth Scroll');
+  }
+  if (allStrings.includes('locomotive')) {
+    stack.add('Locomotive Scroll');
+  }
+  if (allStrings.includes('framer')) {
+    stack.add('Framer / Framer Motion');
+  }
+  if (allStrings.includes('lottie') || manifestUrls.some((u) => /\.lottie(\?|$)/.test(u))) {
+    stack.add('Lottie Animations');
+  }
+  if (allStrings.includes('_next/') || allStrings.includes('__next_f') || allStrings.includes('__next_data__')) {
+    stack.add('Next.js');
+  }
+  if (allStrings.includes('sveltekit') || allStrings.includes('_app/immutable/')) {
+    stack.add('SvelteKit');
+  }
+  if (allStrings.includes('__vite') || manifestUrls.some((u) => /\/assets\/index-/.test(u))) {
+    stack.add('Vite');
+  }
+  if (lowerHtml.includes('--tw-') || allStrings.includes('tailwindcss')) {
+    stack.add('Tailwind CSS');
+  }
+
+  return Array.from(stack);
+}
+
+function buildTourMarkdown({ targetUrl, stack, cssInfo, components, imageCount, fontCount }) {
+  const compTable = components
+    .map((c) => `| \`components/${c.name}.tsx\` | \`<${c.tag}>\` | ${c.summary} |`)
+    .join('\n');
+
+  const colorBadges = cssInfo.colors.length > 0
+    ? cssInfo.colors.map((c) => `- \`${c}\``).join('\n')
+    : '- *(Extracted inline/dynamic colors — inspect `app/globals.css`)*';
+
+  const tokenRows = cssInfo.cssVars.length > 0
+    ? cssInfo.cssVars.map(([k, v]) => `| \`${k}\` | \`${v.replace(/\|/g, '\\|')}\` |`).join('\n')
+    : '| *(none defined in `:root`)* | — |';
+
+  const fontList = cssInfo.fonts.length > 0
+    ? cssInfo.fonts.map((f) => `- \`${f}\``).join('\n')
+    : '- System default sans-serif';
+
+  return `# Project Tour
+
+**Source URL:** ${targetUrl}
+
+## Folder Structure
+
+\`\`\`text
+2-nextjs-app/
+├── app/
+│   ├── page.tsx          # Entry page composing all split components + runtime scripts
+│   ├── layout.tsx        # Root layout loading globals.css & _clone/runtime-interceptor.js
+│   └── globals.css       # Formatted :root tokens, @font-face rules, and captured styles
+├── components/
+${components.map((c) => `│   ├── ${c.name}.tsx`).join('\n')}
+├── public/
+│   ├── images/           # ${imageCount} extracted image assets
+│   ├── fonts/            # ${fontCount} extracted font files
+│   ├── _assets/          # Captured JS bundles, WebGL (.glb/.gltf/.ktx2/.wasm), and media
+│   └── _clone/           # Offline runtime interceptor & worker shims
+├── package.json
+├── tsconfig.json
+├── next.config.mjs       # reactStrictMode: false (prevents WebGL double-mount)
+├── TOUR.md
+├── CLAUDE.md
+└── README.md
+\`\`\`
+
+## Detected Stack
+
+${stack.length > 0 ? stack.map((s) => `- ${s}`).join('\n') : '- HTML / CSS / JavaScript'}
+
+## Color Palette & Design Tokens
+
+### Extracted Hex Colors
+${colorBadges}
+
+### \`:root\` CSS Variables
+| Token | Value |
+| --- | --- |
+${tokenRows}
+
+## Typography
+
+${fontList}
+
+All captured font files are stored in \`public/fonts/\` and wired at the top of \`app/globals.css\`.
+
+## Component Breakdown
+
+| Component | Root Tag | Role / Selector |
+| --- | --- | --- |
+${compTable}
+`;
+}
+
+function buildClaudeMarkdown({ targetUrl, stack, components }) {
+  return `# AI Coding Agent Guide (CLAUDE.md)
+
+**Target Site:** ${targetUrl}
+**Detected Stack:** ${stack.length > 0 ? stack.join(', ') : 'HTML / CSS / JS'}
+
+## Reference Architecture
+
+You are working inside \`2-nextjs-app/\`. A 100% pixel-exact static backup of the original site lives alongside this folder in \`../1-exact-static/\`.
+
+- **Visual & Behavioral Reference:** Open \`../1-exact-static/index.html\` (via \`start.bat\` / \`start.sh\`) or inspect \`../1-exact-static/_clone/manifest.json\` whenever you need to verify exact layout, WebGL shaders, or scroll timings.
+- **Asset Locations:**
+  - Images: \`public/images/\` (referenced as \`/images/...\`)
+  - Fonts: \`public/fonts/\` (referenced as \`/fonts/...\`)
+  - WebGL / WASM / Video / Bundles: \`public/_assets/\`
+
+## Step-by-Step Refactoring Workflow
+
+1. **Keep the Offline Runtime Safe Initially:**
+   - \`app/layout.tsx\` loads \`/_clone/runtime-interceptor.js\` with \`strategy="beforeInteractive"\`. Keep this until you finish migrating all legacy scripts in \`app/page.tsx\`.
+   - \`next.config.mjs\` sets \`reactStrictMode: false\` so Three.js / WebGL canvases do not initialize twice during development.
+
+2. **Clean Up Components Incrementally (\`components/*.tsx\`):**
+${components.map((c) => `   - \`components/${c.name}.tsx\``).join('\n')}
+   - Replace repetitive inline \`style={{ ... }}\` props or hashed vendor class names with clean Tailwind CSS classes or CSS Modules referencing the \`:root\` variables in \`app/globals.css\`.
+   - Extract repeated cards/nav items into typed React arrays and props.
+
+3. **Modernize Animations & 3D WebGL:**
+   - **GSAP / Lenis:** Replace minified \`<Script strategy="afterInteractive" />\` animations in \`app/page.tsx\` with \`useEffect\` / \`useGSAP()\` inside \`'use client'\` components, ensuring \`ScrollTrigger\` and \`Lenis\` instances clean up on unmount.
+   - **Three.js / WebGL:** Move canvas setup into dedicated \`'use client'\` components using \`@react-three/fiber\` + \`@react-three/drei\` (or a \`useRef\` + \`THREE.WebGLRenderer\` hook), pointing loaders at \`/_assets/...\` or \`/images/...\`.
+   - Remove legacy \`<Script strategy="afterInteractive" />\` tags from \`app/page.tsx\` once native React implementations replace them.
+
+4. **Optional Vue / Svelte Migration:**
+   - Copy \`public/images/\`, \`public/fonts/\`, \`public/_assets/\`, and \`public/_clone/\` to the target framework's \`public/\` or \`static/\` directory, convert \`components/*.tsx\` JSX props (\`className\` → \`class\`, \`htmlFor\` → \`for\`) into Vue SFCs or Svelte components, and port \`app/globals.css\`.
+`;
+}
+
+function buildSkillMarkdown({
+  targetUrl,
+  pageTitle,
+  host,
+  stack,
+  cssInfo,
+  components,
+  imageCount,
+  fontCount,
+  videoCount
+}) {
+  const slug = String(host || 'site')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'cloned-site';
+
+  const colorList = cssInfo.colors.length > 0
+    ? cssInfo.colors.map((c) => `- \`${c}\``).join('\n')
+    : '- *(Inspect `2-nextjs-app/app/globals.css` for dynamic/inline color tokens)*';
+
+  const rootVars = cssInfo.cssVars.length > 0
+    ? cssInfo.cssVars
+        .slice(0, 40)
+        .map(([k, v]) => `  ${k}: ${v};`)
+        .join('\n')
+    : '  /* Define primary tokens extracted from app/globals.css */';
+
+  const fontLines = cssInfo.fonts.length > 0
+    ? cssInfo.fonts.map((f) => `- \`${f}\``).join('\n')
+    : '- System UI / sans-serif';
+
+  const radiiLines = cssInfo.borderRadii?.length > 0
+    ? cssInfo.borderRadii.map((r) => `- \`${r}\``).join('\n')
+    : '- *(Standard rectangular / pill radii in CSS)*';
+
+  const motionLibs = stack.filter((s) =>
+    /Three\.js|Spline|WebGL|WebAssembly|GSAP|Lenis|Locomotive|Framer|Lottie/i.test(s)
+  );
+
+  const sectionOrder = components
+    .map((c, idx) => `${idx + 1}. \`<${c.name} />\` (\`<${c.tag}>\`, \`${c.summary}\`)`)
+    .join('\n');
+
+  return `---
+name: ${slug}-design-system
+description: Design tokens, typography, layout structure, and motion/WebGL guidelines extracted from ${pageTitle} (${targetUrl}). Use when building or restyling UI to match this site's visual system.
+---
+
+# ${pageTitle} — Design & Motion Skill
+
+Use this skill when building components, pages, or motion sequences inspired by **${host}** (\`${targetUrl}\`).
+
+## 1. Visual Identity & Stack
+- **Source Domain:** \`${host}\`
+- **Captured Assets:** ${imageCount} images, ${fontCount} fonts, ${videoCount} videos
+- **Detected Technologies:** ${stack.length > 0 ? stack.join(', ') : 'Semantic HTML / CSS / JavaScript'}
+
+## 2. Color Palette
+${colorList}
+
+### Core \`:root\` CSS Variables
+\`\`\`css
+:root {
+${rootVars}
+}
+\`\`\`
+
+## 3. Typography & Border Radii
+### Font Families
+${fontLines}
+
+### Border Radii Tokens
+${radiiLines}
+
+## 4. Page Structure & Section Cadence
+${sectionOrder}
+
+## 5. Motion, Scroll & 3D WebGL System
+${
+  motionLibs.length > 0
+    ? motionLibs.map((m) => `- **${m}:** Preserve timing curves, GPU-composited transforms, and canvas mount guards (\`reactStrictMode: false\`).`).join('\n')
+    : '- Rely on lightweight CSS transitions (`transform`, `opacity`) and clean typographic hierarchy.'
+}
+- Keep \`:root\` custom properties and \`@layer\` cascade ordering intact when porting rules into Tailwind CSS or CSS Modules.
+- Use captured \`public/fonts/\` and \`public/images/\` assets locally without external CDN calls.
+
+## 6. Reusable AI Prompt Instructions
+When asked to build a page or component using this design system:
+1. Adopt the exact color tokens and \`:root\` variables defined above—avoid generic default palettes.
+2. Apply the extracted font families (\`${cssInfo.fonts[0] || 'sans-serif'}\`) and border-radius rhythm consistently across cards, controls, and surfaces.
+3. Follow the vertical section flow listed in Section 4 and match the spacing, contrast, and motion cadence observed in \`1-exact-static/\` and \`2-nextjs-app/components/\`.
+`;
+}
+
+function buildNextReadme({ targetUrl }) {
+  return `# Cloned Next.js App
+
+Generated from **${targetUrl}** by CopyIt.
+
+## Run Locally
+
+\`\`\`bash
+npm install
+npm run dev
+\`\`\`
+
+Then open **http://localhost:3000**.
+
+## Key Files
+
+- \`app/layout.tsx\` — Root layout, metadata, \`globals.css\`, and pre-hydration runtime interceptor
+- \`app/page.tsx\` — Home page composing all split components
+- \`app/globals.css\` — Formatted \`:root\` tokens, \`@font-face\` declarations, and site styles
+- \`components/\` — Split TypeScript JSX components (\`Header.tsx\`, \`Hero.tsx\`, sections, \`Footer.tsx\`)
+- \`TOUR.md\` — Architecture, palette, typography, and component walkthrough
+- \`CLAUDE.md\` — AI agent refactoring instructions
+`;
+}
+
+/**
+ * Generates the Livery-style Next.js TypeScript project inside `2-nextjs-app/`
+ * (`app/`, `components/`, `public/images/`, `public/fonts/`, `TOUR.md`, `CLAUDE.md`, `README.md`)
+ * plus `AGENT_INSTRUCTIONS.md` at the archive root.
+ */
+export async function generateFrameworkExports({
+  jobDir,
+  siteDir,
+  targetUrl,
+  hydratedHtml = '',
+  manifest,
+  onStatus,
+  onLog
+}) {
+  onStatus?.('scaffolding_nextjs', 'Scaffolding clean Next.js TypeScript project (app/, components/, public/images & fonts)...');
+
+  const nextDir = path.join(jobDir, '2-nextjs-app');
+  const appDir = path.join(nextDir, 'app');
+  const componentsDir = path.join(nextDir, 'components');
+  await fsp.mkdir(appDir, { recursive: true });
+  await fsp.mkdir(componentsDir, { recursive: true });
+
+  const { localPathToPublic, urlToPublic, imageCount, fontCount, videoCount } = await organizeNextPublicAssets({
+    siteDir,
+    nextDir,
+    manifest
+  });
+
+  const staticHtml = await fsp.readFile(path.join(siteDir, 'index.html'), 'utf8');
+  const $ = cheerio.load(staticHtml, { decodeEntities: false });
+
+  // Collect head importmaps, head shaders, and executable scripts in exact DOM order
+  const importMaps = [];
+  const headShaderScripts = [];
+  const collectedScripts = [];
+  let skippedNextRuntime = false;
+  $('head script, body script').each((_, el) => {
+    const rawSrc = $(el).attr('src');
+    if (rawSrc && rawSrc.includes('runtime-interceptor.js')) return;
+    const src = rawSrc ? resolvePublicAssetRef(rawSrc, localPathToPublic, null, false, urlToPublic) : null;
+    const type = $(el).attr('type') || '';
+    const inlineCode = !src ? $(el).html() || '' : '';
+    const lowerType = type.trim().toLowerCase();
+
+    if (lowerType === 'importmap' && inlineCode.trim()) {
+      try {
+        const parsedMap = JSON.parse(inlineCode);
+        if (parsedMap.imports && typeof parsedMap.imports === 'object') {
+          for (const [k, v] of Object.entries(parsedMap.imports)) {
+            if (typeof v === 'string') {
+              parsedMap.imports[k] = resolvePublicAssetRef(v, localPathToPublic, null, false, urlToPublic);
+            }
+          }
+        }
+        importMaps.push(JSON.stringify(parsedMap));
+      } catch {}
+      return;
+    }
+
+    if (isShaderScriptNode(el) && $(el).closest('head').length > 0 && inlineCode.trim()) {
+      headShaderScripts.push({
+        id: $(el).attr('id') || undefined,
+        type,
+        code: inlineCode
+      });
+      return;
+    }
+
+    if (src && (src.includes('/_next/static/') || src.includes('/_app/immutable/'))) {
+      skippedNextRuntime = true;
+    }
+    if (isSkippedScriptForNextApp(src, type, inlineCode)) return;
+    if (src || inlineCode.trim()) {
+      collectedScripts.push({ src, type, inlineCode });
+    }
+  });
+
+  // When source is a Next.js app (whose _next runtime chunks are skipped in 2-nextjs-app),
+  // prefer the post-scroll hydrated DOM only when static SSR HTML lacks rendered body content
+  // or misses dynamically mounted <video>/media (avoiding runtime mid-animation states on SSR pages).
+  let $componentDom = $;
+  if (skippedNextRuntime && hydratedHtml && hydratedHtml.trim().length > 200) {
+    try {
+      const rewrittenHydrated = rewriteHtml({
+        htmlContent: hydratedHtml,
+        baseUrl: targetUrl,
+        manifest,
+        shimPath: './_clone/runtime-interceptor.js'
+      });
+      const $hydrated = cheerio.load(rewrittenHydrated, { decodeEntities: false });
+      const staticMediaCount = $('body img, body video, body svg').length;
+      const staticVideoCount = $('body video').length;
+      const hydratedVideoCount = $hydrated('body video').length;
+      const staticIsMinimalShell =
+        $('body').text().trim().length < 250 &&
+        $('body section, body article, body header, body main, body h1, body img, body video').length < 10;
+
+      if (
+        staticIsMinimalShell ||
+        hydratedVideoCount > staticVideoCount ||
+        (staticMediaCount === 0 && $hydrated('body img, body video, body svg').length > 0)
+      ) {
+        $componentDom = $hydrated;
+      }
+    } catch {
+      $componentDom = $;
+    }
+  }
+
+  const pageTitle = ($componentDom('head title').first().text() || $('head title').first().text() || 'Cloned Site').trim();
+  const pageDescription = (
+    $componentDom('head meta[name="description"]').attr('content') ||
+    $('head meta[name="description"]').attr('content') ||
+    ''
+  ).trim();
+  const htmlLang = $componentDom('html').attr('lang') || $('html').attr('lang') || 'en';
+  const htmlClass = $componentDom('html').attr('class') || '';
+  const bodyClass = $componentDom('body').attr('class') || '';
+  const bodyStyle = parseInlineStyleObject($componentDom('body').attr('style') || '', localPathToPublic);
+
+  const cssInfo = await buildFormattedGlobalsCss({
+    $: $componentDom,
+    fallbackDoc: $,
+    siteDir,
+    manifest,
+    localPathToPublic,
+    urlToPublic
+  });
+  await fsp.writeFile(path.join(appDir, 'globals.css'), cssInfo.globalsCss, 'utf8');
+
+  // Collect icon/manifest links for layout head (stylesheets are consolidated in app/globals.css)
+  const headLinks = [];
+  $('head link[href]').each((_, el) => {
+    const rel = ($(el).attr('rel') || '').toLowerCase();
+    const href = resolvePublicAssetRef($(el).attr('href'), localPathToPublic);
+    if (!href) return;
+    if (rel.includes('icon') || rel === 'manifest') {
+      headLinks.push({ rel, href });
+    }
+  });
+
+  // Split body into semantic TypeScript components while keeping layout wrappers in app/page.tsx
+  const pageTree = extractPageTree($componentDom);
+  const usedNames = new Set(['RuntimeBoot']);
+  const namingState = { hasHeader: false, hasHero: false, sectionIndex: 1 };
+  const components = [];
+  const pageContextState = { needsCssPropertiesType: false, revealHiddenRoot: skippedNextRuntime, urlToPublic };
+
+  async function processTreeNode(item) {
+    if (item.kind === 'wrapper') {
+      const renderedChildren = [];
+      for (const child of item.children) {
+        const built = await processTreeNode(child);
+        if (built) renderedChildren.push(built);
+      }
+      if (renderedChildren.length === 0) return null;
+      return { kind: 'wrapper', node: item.node, children: renderedChildren };
+    }
+
+    const node = item.node;
+    const compName = deriveSemanticComponentName($componentDom, node, namingState, usedNames);
+    const contextState = { needsCssPropertiesType: false, revealHiddenRoot: skippedNextRuntime, urlToPublic };
+    const jsxBody = convertNodeToFormattedJsx($componentDom, node, localPathToPublic, 3, contextState).trimEnd();
+    if (!jsxBody) return null;
+
+    const typeImport = contextState.needsCssPropertiesType ? "import type { CSSProperties } from 'react';\n\n" : '';
+    const compSource = `'use client';
+
+${typeImport}export default function ${compName}() {
+  return (
+    <>
+${jsxBody}
+    </>
+  );
+}
+`;
+    await fsp.writeFile(path.join(componentsDir, `${compName}.tsx`), compSource, 'utf8');
+    components.push({
+      name: compName,
+      tag: (node.name || 'div').toLowerCase(),
+      summary: node.attribs?.id
+        ? `#${node.attribs.id}`
+        : node.attribs?.class
+          ? `.${String(node.attribs.class).split(/\s+/)[0]}`
+          : 'Semantic section'
+    });
+    return { kind: 'component', compName };
+  }
+
+  const renderedTree = [];
+  for (const rootItem of pageTree) {
+    const built = await processTreeNode(rootItem);
+    if (built) renderedTree.push(built);
+  }
+
+  // Fallback for pure WebGL canvas-only sites with minimal initial HTML
+  if (components.length === 0) {
+    const fallbackCode = `'use client';
+
+export default function Hero() {
+  return (
+    <main className="copyit-webgl-shell" style={{ width: '100%', minHeight: '100vh' }} />
+  );
+}
+`;
+    await fsp.writeFile(path.join(componentsDir, 'Hero.tsx'), fallbackCode, 'utf8');
+    components.push({ name: 'Hero', tag: 'main', summary: 'WebGL / dynamic JS mount shell' });
+    renderedTree.push({ kind: 'component', compName: 'Hero' });
+  }
+
+  function renderPageTreeJsx(items, depth = 3) {
+    const indent = '  '.repeat(depth);
+    return items
+      .map((item) => {
+        if (item.kind === 'component') {
+          return `${indent}<${item.compName} />`;
+        }
+        const rawTag = (item.node.name || 'div').toLowerCase();
+        const attrs = serializeAttributes(item.node.attribs, rawTag, localPathToPublic, pageContextState, depth, false);
+        const inner = renderPageTreeJsx(item.children, depth + 1);
+        return `${indent}<${rawTag}${attrs}>\n${inner}\n${indent}</${rawTag}>`;
+      })
+      .join('\n');
+  }
+
+  const pkgJson = {
+    name: 'cloned-nextjs-app',
+    version: '1.0.0',
+    private: true,
+    scripts: {
+      dev: 'next dev',
+      build: 'next build',
+      start: 'next start'
+    },
+    dependencies: {
+      next: '^15.1.0',
+      react: '^19.0.0',
+      'react-dom': '^19.0.0'
+    },
+    devDependencies: {
+      '@types/node': '^22.0.0',
+      '@types/react': '^19.0.0',
+      '@types/react-dom': '^19.0.0',
+      typescript: '^5.7.0'
+    }
+  };
+
+  const tsConfig = {
+    compilerOptions: {
+      target: 'ES2017',
+      lib: ['dom', 'dom.iterable', 'esnext'],
+      allowJs: true,
+      skipLibCheck: true,
+      strict: false,
+      noEmit: true,
+      esModuleInterop: true,
+      module: 'esnext',
+      moduleResolution: 'bundler',
+      resolveJsonModule: true,
+      isolatedModules: true,
+      jsx: 'preserve',
+      incremental: true,
+      plugins: [{ name: 'next' }],
+      paths: { '@/*': ['./*'] }
+    },
+    include: ['next-env.d.ts', '**/*.ts', '**/*.tsx', '.next/types/**/*.ts'],
+    exclude: ['node_modules']
+  };
+
+  const nextConfig = `/** @type {import('next').NextConfig} */
+const nextConfig = {
+  reactStrictMode: false,
+  images: {
+    unoptimized: true
+  }
+};
+
+export default nextConfig;
+`;
+
+  const headLinkElements = headLinks
+    .map((l) => `        <link rel=${JSON.stringify(l.rel)} href=${JSON.stringify(l.href)} />`)
+    .join('\n');
+
+  const importMapElements = importMaps
+    .map((json) => `        <script type="importmap" dangerouslySetInnerHTML={{ __html: ${JSON.stringify(json)} }} />`)
+    .join('\n');
+
+  const headShaderElements = headShaderScripts
+    .map(
+      (s) =>
+        `        <script${s.id ? ` id=${JSON.stringify(s.id)}` : ''} type=${JSON.stringify(s.type)} dangerouslySetInnerHTML={{ __html: ${JSON.stringify(s.code)} }} />`
+    )
+    .join('\n');
+
+  const formatDataAttrs = (attribs) => {
+    const attrs = [];
+    for (const [k, v] of Object.entries(attribs || {})) {
+      const lk = k.toLowerCase();
+      if ((lk.startsWith('data-') || lk.startsWith('aria-')) && isValidJsxAttrName(lk)) {
+        attrs.push(` ${lk}=${JSON.stringify(String(v ?? ''))}`);
+      }
+    }
+    return attrs.join('');
+  };
+
+  const bodyStyleKeys = Object.keys(bodyStyle);
+  const bodyHasCssVars = bodyStyleKeys.some((k) => k.startsWith('--'));
+  const bodyStyleProp = bodyStyleKeys.length > 0
+    ? ` style={${JSON.stringify(bodyStyle)}${bodyHasCssVars ? ' as CSSProperties' : ''}}`
+    : '';
+  const bodyClassProp = bodyClass ? ` className=${JSON.stringify(bodyClass)}` : '';
+  const htmlClassProp = htmlClass ? ` className=${JSON.stringify(htmlClass)}` : '';
+  const htmlDataProps = formatDataAttrs($componentDom('html').attr());
+  const bodyDataProps = formatDataAttrs($componentDom('body').attr());
+  const layoutReactTypes = bodyHasCssVars ? 'CSSProperties, ReactNode' : 'ReactNode';
+
+  const layoutHeadExtras = [headLinkElements, importMapElements, headShaderElements].filter(Boolean).join('\n');
+  const layoutHeadBlock = layoutHeadExtras ? `\n${layoutHeadExtras}` : '';
+
+  const layoutTsx = `import type { Metadata } from 'next';
+import type { ${layoutReactTypes} } from 'react';
+import Script from 'next/script';
+import './globals.css';
+
+export const metadata: Metadata = {
+  title: ${JSON.stringify(pageTitle)},
+  description: ${JSON.stringify(pageDescription)}
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang=${JSON.stringify(htmlLang)}${htmlClassProp}${htmlDataProps}>
+      <head>
+        <Script src="/_clone/runtime-interceptor.js" strategy="beforeInteractive" />${layoutHeadBlock}
+      </head>
+      <body${bodyClassProp}${bodyStyleProp}${bodyDataProps}>
+        {children}
+      </body>
+    </html>
+  );
+}
+`;
+
+  const componentImports = components
+    .map((c) => `import ${c.name} from '../components/${c.name}';`)
+    .join('\n');
+
+  const componentRenders = renderPageTreeJsx(renderedTree, 3);
+
+  const bootScriptsPayload = collectedScripts.map((s) => ({
+    src: s.src || undefined,
+    type: s.type || undefined,
+    inlineCode: !s.src ? s.inlineCode : undefined
+  }));
+
+  const runtimeBootTsx = `'use client';
+
+import { useEffect, useRef } from 'react';
+
+interface CapturedScriptSpec {
+  src?: string;
+  type?: string;
+  inlineCode?: string;
+}
+
+const CAPTURED_SCRIPTS: CapturedScriptSpec[] = ${JSON.stringify(bootScriptsPayload, null, 2)};
+const REVEAL_ENTRANCE_OBSERVERS = ${Boolean(skippedNextRuntime)};
+
+function dispatchLifecycleEvents() {
+  try {
+    document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true, cancelable: true }));
+    window.dispatchEvent(new Event('load'));
+    window.dispatchEvent(new Event('scroll'));
+    window.dispatchEvent(new Event('resize'));
+  } catch {
+    // Ignore restricted dispatch errors
+  }
+}
+
+export default function RuntimeBoot() {
+  const hasBootedRef = useRef(false);
+
+  useEffect(() => {
+    if (hasBootedRef.current) return;
+    hasBootedRef.current = true;
+
+    let cancelled = false;
+    const injectedNodes: HTMLScriptElement[] = [];
+    let revealObserver: IntersectionObserver | null = null;
+    let rafA = 0;
+    let rafB = 0;
+
+    const setupScrollRevealFallback = () => {
+      const tiles = Array.from(document.querySelectorAll<HTMLElement>('.JLSeqq_container'));
+      if (tiles.length === 0) return;
+
+      const isOnScreen = (rect: DOMRect) =>
+        rect.bottom > 0 &&
+        rect.top < window.innerHeight &&
+        rect.right > 0 &&
+        rect.left < window.innerWidth;
+
+      const initialVisible: HTMLElement[] = [];
+      const belowFold: HTMLElement[] = [];
+
+      for (const tile of tiles) {
+        const rect = tile.getBoundingClientRect();
+        if (isOnScreen(rect)) {
+          tile.classList.remove('JLSeqq_animatedIn');
+          initialVisible.push(tile);
+        } else if (REVEAL_ENTRANCE_OBSERVERS) {
+          tile.classList.remove('JLSeqq_animatedIn');
+          belowFold.push(tile);
+        }
+      }
+
+      if (initialVisible.length > 0) {
+        rafA = window.requestAnimationFrame(() => {
+          rafB = window.requestAnimationFrame(() => {
+            if (cancelled) return;
+            for (const tile of initialVisible) {
+              tile.classList.add('JLSeqq_animatedIn');
+            }
+          });
+        });
+      }
+
+      if (belowFold.length > 0 && typeof IntersectionObserver !== 'undefined') {
+        revealObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const target = entry.target as HTMLElement;
+              target.classList.add('JLSeqq_animatedIn');
+              revealObserver?.unobserve(target);
+            }
+          },
+          { threshold: 0.05, rootMargin: '0px 0px -20px 0px' }
+        );
+        for (const tile of belowFold) {
+          revealObserver.observe(tile);
+        }
+      }
+    };
+
+    const loadCapturedScripts = async () => {
+      for (const spec of CAPTURED_SCRIPTS) {
+        if (cancelled) return;
+        const scriptEl = document.createElement('script');
+        if (spec.type) scriptEl.type = spec.type;
+
+        if (spec.src) {
+          scriptEl.src = spec.src;
+          scriptEl.async = false;
+          await new Promise<void>((resolve) => {
+            scriptEl.addEventListener('load', () => resolve(), { once: true });
+            scriptEl.addEventListener('error', () => resolve(), { once: true });
+            document.body.appendChild(scriptEl);
+            injectedNodes.push(scriptEl);
+          });
+        } else if (spec.inlineCode) {
+          scriptEl.textContent = spec.inlineCode;
+          document.body.appendChild(scriptEl);
+          injectedNodes.push(scriptEl);
+        }
+      }
+
+      if (!cancelled) {
+        setupScrollRevealFallback();
+        window.requestAnimationFrame(() => {
+          if (!cancelled) dispatchLifecycleEvents();
+        });
+      }
+    };
+
+    void loadCapturedScripts();
+
+    return () => {
+      cancelled = true;
+      if (rafA) window.cancelAnimationFrame(rafA);
+      if (rafB) window.cancelAnimationFrame(rafB);
+      revealObserver?.disconnect();
+      for (const node of injectedNodes) {
+        node.remove();
+      }
+    };
+  }, []);
+
+  return null;
+}
+`;
+
+  const pageCssImportLine = pageContextState.needsCssPropertiesType ? "import type { CSSProperties } from 'react';\n" : '';
+
+  const pageTsx = `'use client';
+
+${pageCssImportLine}${componentImports}
+import RuntimeBoot from '../components/RuntimeBoot';
+
+export default function HomePage() {
+  return (
+    <>
+${componentRenders}
+      <RuntimeBoot />
+    </>
+  );
+}
+`;
+
+  const customElementsDts = `export {};
+
+declare global {
+  namespace JSX {
+    interface IntrinsicElements {
+      [elemName: \`\${string}-\${string}\`]: Record<string, any>;
+    }
+  }
+}
+
+declare module 'react' {
+  namespace JSX {
+    interface IntrinsicElements {
+      [elemName: \`\${string}-\${string}\`]: Record<string, any>;
+    }
+  }
+}
+`;
+
+  const stack = detectStack({ htmlContent: staticHtml, manifest });
+  const host = (() => {
+    try {
+      return new URL(targetUrl).hostname.replace(/[^a-z0-9.-]/gi, '_');
+    } catch {
+      return 'site';
+    }
+  })();
+
+  const tourMd = buildTourMarkdown({ targetUrl, stack, cssInfo, components, imageCount, fontCount });
+  const claudeMd = buildClaudeMarkdown({ targetUrl, stack, components });
+  const skillMd = buildSkillMarkdown({
+    targetUrl,
+    pageTitle,
+    host,
+    stack,
+    cssInfo,
+    components,
+    imageCount,
+    fontCount,
+    videoCount
+  });
+  const nextReadmeMd = buildNextReadme({ targetUrl });
+
+  const rootAgentInstructions = `# CopyIt Dual-Folder Archive Guide
+
+**Cloned Source:** ${targetUrl}
+
+- \`1-exact-static/\` — 100% pixel-identical standalone static build (ready for \`start.bat\`, \`start.sh\`, or \`vercel --prod\`).
+- \`2-nextjs-app/\` — Clean Next.js TypeScript App Router project (\`app/\`, \`components/\`, \`public/images/\`, \`public/fonts/\`).
+- \`SKILL.md\` — Reusable AI Design & Motion Skill file containing extracted tokens, typography, colors, and architecture prompts.
+
+Read [\`2-nextjs-app/TOUR.md\`](./2-nextjs-app/TOUR.md) for the design token & component tour, and [\`2-nextjs-app/CLAUDE.md\`](./2-nextjs-app/CLAUDE.md) for step-by-step AI refactoring instructions.
+`;
+
+  const instructionsPath = path.join(jobDir, 'AGENT_INSTRUCTIONS.md');
+  const skillPath = path.join(jobDir, 'SKILL.md');
+  const typesDir = path.join(nextDir, 'types');
+  await fsp.mkdir(typesDir, { recursive: true });
+
+  // Mirror _assets and _clone into 2-nextjs-app/public/ on disk so "Open in Editor" runs directly without unzipping
+  const siteAssetsDir = path.join(siteDir, '_assets');
+  const siteCloneDir = path.join(siteDir, '_clone');
+  const copyJobs = [];
+  if (fs.existsSync(siteAssetsDir)) {
+    copyJobs.push(fsp.cp(siteAssetsDir, path.join(nextDir, 'public', '_assets'), { recursive: true }));
+  }
+  if (fs.existsSync(siteCloneDir)) {
+    copyJobs.push(
+      fsp.cp(siteCloneDir, path.join(nextDir, 'public', '_clone'), {
+        recursive: true,
+        filter: (src) => path.basename(src) !== 'serve.mjs'
+      })
+    );
+  }
+
+  await Promise.all([
+    ...copyJobs,
+    fsp.writeFile(path.join(nextDir, 'package.json'), JSON.stringify(pkgJson, null, 2), 'utf8'),
+    fsp.writeFile(path.join(nextDir, 'tsconfig.json'), JSON.stringify(tsConfig, null, 2), 'utf8'),
+    fsp.writeFile(path.join(nextDir, 'next.config.mjs'), nextConfig, 'utf8'),
+    fsp.writeFile(path.join(typesDir, 'custom-elements.d.ts'), customElementsDts, 'utf8'),
+    fsp.writeFile(path.join(appDir, 'layout.tsx'), layoutTsx, 'utf8'),
+    fsp.writeFile(path.join(appDir, 'page.tsx'), pageTsx, 'utf8'),
+    fsp.writeFile(path.join(componentsDir, 'RuntimeBoot.tsx'), runtimeBootTsx, 'utf8'),
+    fsp.writeFile(path.join(nextDir, 'TOUR.md'), tourMd, 'utf8'),
+    fsp.writeFile(path.join(nextDir, 'CLAUDE.md'), claudeMd, 'utf8'),
+    fsp.writeFile(path.join(nextDir, 'SKILL.md'), skillMd, 'utf8'),
+    fsp.writeFile(path.join(nextDir, 'README.md'), nextReadmeMd, 'utf8'),
+    fsp.writeFile(skillPath, skillMd, 'utf8'),
+    fsp.writeFile(instructionsPath, rootAgentInstructions, 'utf8')
+  ]);
+
+  onLog?.(
+    `Next.js App Router scaffold ready (${components.length} TSX components, ${imageCount} images, ${fontCount} fonts, SKILL.md, TOUR.md, CLAUDE.md).`
+  );
+
+  return {
+    nextDir,
+    instructionsPath,
+    skillPath,
+    skillMarkdown: skillMd,
+    componentCount: components.length,
+    title: pageTitle,
+    host,
+    detectedTech: stack,
+    designTokens: {
+      colors: cssInfo.colors,
+      fonts: cssInfo.fonts,
+      borderRadii: cssInfo.borderRadii,
+      cssVars: cssInfo.cssVars.slice(0, 40)
+    }
+  };
+}

@@ -1,0 +1,1459 @@
+const PRESET_CONFIG = {
+  'standard': {
+    label: 'Standard / Static',
+    headful: false,
+    manualTrigger: false,
+    snapshotDom: false,
+    scrollDelayMs: 450
+  },
+  'nextjs-spa': {
+    label: 'Next.js / React SPA',
+    headful: false,
+    manualTrigger: false,
+    snapshotDom: true,
+    scrollDelayMs: 450
+  },
+  'webgl-3d': {
+    label: 'Heavy 3D WebGL',
+    headful: true,
+    manualTrigger: true,
+    snapshotDom: false,
+    scrollDelayMs: 850
+  }
+};
+
+const VIEW_TITLES = {
+  capture: 'New Capture',
+  generating: 'Generating Clone',
+  complete: 'Final Download & Inspector'
+};
+
+const STATUS_STAGE_MAP = {
+  queued: { step: 1, pct: 6, state: 'running', badge: 'Queued' },
+  launching_browser: { step: 1, pct: 14, state: 'running', badge: 'Connecting' },
+  navigating: { step: 1, pct: 24, state: 'running', badge: 'Connecting' },
+  awaiting_manual_start: { step: 2, pct: 32, state: 'paused', badge: 'Paused — Manual Trigger' },
+  settling: { step: 2, pct: 40, state: 'running', badge: 'Intercepting Assets' },
+  scrolling: { step: 2, pct: 54, state: 'running', badge: 'Scrolling & Sweeping' },
+  hover_sweep: { step: 3, pct: 66, state: 'running', badge: 'Scrolling & Sweeping' },
+  sweeping_dom: { step: 3, pct: 74, state: 'running', badge: 'Intercepting Assets' },
+  rewriting: { step: 3, pct: 82, state: 'running', badge: 'Mirroring Assets' },
+  scaffolding_nextjs: { step: 4, pct: 90, state: 'running', badge: 'Building Archive' },
+  zipping: { step: 4, pct: 96, state: 'running', badge: 'Building Archive' },
+  completed: { step: 4, pct: 100, state: 'completed', badge: 'Completed' },
+  failed: { step: 4, pct: 100, state: 'failed', badge: 'Failed' },
+  cancelled: { step: 4, pct: 100, state: 'failed', badge: 'Cancelled' }
+};
+
+const state = {
+  view: 'capture',
+  preset: 'standard',
+  scrollDelayMs: 450,
+  activeJobId: null,
+  activeJob: null,
+  runningJobId: null,
+  blockingJobId: null,
+  eventSource: null,
+  elapsedTimer: null,
+  startedAt: null,
+  assetCount: 0,
+  totalBytes: 0,
+  skillMarkdown: '',
+  allColors: [],
+  curatedColors: [],
+  showAllColors: false,
+  skillModalView: 'formatted',
+  logs: [],
+  history: []
+};
+
+const el = {
+  appShell: document.getElementById('app-shell'),
+  stage: document.getElementById('main-stage'),
+  breadcrumbLabel: document.getElementById('breadcrumb-label'),
+  btnToggleSidebar: document.getElementById('btn-toggle-sidebar'),
+  btnBrandHome: document.getElementById('btn-brand-home'),
+  btnBackCapture: document.getElementById('btn-back-capture'),
+  storageTotal: document.getElementById('storage-total'),
+
+  // Sidebar
+  btnSidebarNew: document.getElementById('btn-sidebar-new'),
+  sidebarActiveJob: document.getElementById('sidebar-active-job'),
+  sidebarActiveDomain: document.getElementById('sidebar-active-domain'),
+  sidebarActiveStatus: document.getElementById('sidebar-active-status'),
+  sidebarCount: document.getElementById('sidebar-count'),
+  btnRefreshHistory: document.getElementById('btn-refresh-history'),
+  librarySearch: document.getElementById('library-search'),
+  sidebarList: document.getElementById('sidebar-list'),
+  sidebarEmpty: document.getElementById('sidebar-empty'),
+  sidebarEmptyText: document.getElementById('sidebar-empty-text'),
+  sidebarStorageLabel: document.getElementById('sidebar-storage-label'),
+  sidebarStorageFill: document.getElementById('sidebar-storage-fill'),
+  sidebarTempLabel: document.getElementById('sidebar-temp-label'),
+  btnPurgeTemp: document.getElementById('btn-purge-temp'),
+
+  // Capture Form
+  captureForm: document.getElementById('capture-form'),
+  urlInput: document.getElementById('url-input'),
+  btnClearUrl: document.getElementById('btn-clear-url'),
+  btnStartClone: document.getElementById('btn-start-clone'),
+  presetPills: document.querySelectorAll('.preset-pill'),
+  sampleChips: document.querySelectorAll('.sample-chip'),
+  btnAdvancedToggle: document.getElementById('btn-advanced-toggle'),
+  advancedPanel: document.getElementById('advanced-panel'),
+  advancedSummary: document.getElementById('advanced-summary'),
+  optHeadful: document.getElementById('opt-headful'),
+  optManualTrigger: document.getElementById('opt-manual-trigger'),
+  manualTriggerCard: document.getElementById('manual-trigger-card'),
+  optSnapshotDom: document.getElementById('opt-snapshot-dom'),
+  pacingBtns: document.querySelectorAll('.seg-btn'),
+
+  // Recent Grid
+  libraryCount: document.getElementById('library-count'),
+  libraryGrid: document.getElementById('library-grid'),
+  libraryEmpty: document.getElementById('library-empty'),
+  libraryEmptyTitle: document.getElementById('library-empty-title'),
+  libraryEmptyDesc: document.getElementById('library-empty-desc'),
+
+  // View 2: Generating
+  genStatusPill: document.getElementById('gen-status-pill'),
+  genStatusText: document.getElementById('gen-status-text'),
+  genJobId: document.getElementById('gen-job-id'),
+  genElapsed: document.getElementById('gen-elapsed'),
+  btnCancelBlocking: document.getElementById('btn-cancel-blocking'),
+  btnCancelJob: document.getElementById('btn-cancel-job'),
+  genTargetUrl: document.getElementById('gen-target-url'),
+  genPhaseLabel: document.getElementById('gen-phase-label'),
+  pipelineSteps: document.querySelectorAll('#pipeline-steps .pipe-step'),
+  genProgressTrack: document.getElementById('gen-progress-track'),
+  genProgressFill: document.getElementById('gen-progress-fill'),
+  manualTriggerBanner: document.getElementById('manual-trigger-banner'),
+  btnManualStart: document.getElementById('btn-manual-start'),
+  genTelAssets: document.getElementById('gen-tel-assets'),
+  genTelSize: document.getElementById('gen-tel-size'),
+  genTelPreset: document.getElementById('gen-tel-preset'),
+  terminalIndicator: document.getElementById('terminal-indicator'),
+  terminalLog: document.getElementById('terminal-log'),
+  btnCopyLogs: document.getElementById('btn-copy-logs'),
+  btnClearLogs: document.getElementById('btn-clear-logs'),
+
+  // View 3: Complete
+  compStatusPill: document.getElementById('comp-status-pill'),
+  compStatusText: document.getElementById('comp-status-text'),
+  compTargetUrl: document.getElementById('comp-target-url'),
+  compJobId: document.getElementById('comp-job-id'),
+  compElapsed: document.getElementById('comp-elapsed'),
+  compTitle: document.getElementById('comp-title'),
+  btnReclone: document.getElementById('btn-reclone'),
+  btnDeleteComplete: document.getElementById('btn-delete-complete'),
+  compAssets: document.getElementById('comp-assets'),
+  compSize: document.getElementById('comp-size'),
+  compZipSize: document.getElementById('comp-zip-size'),
+  actDownload: document.getElementById('act-download'),
+  actPreview: document.getElementById('act-preview'),
+  actFolder: document.getElementById('act-folder'),
+  actEditor: document.getElementById('act-editor'),
+  btnReviewSkill: document.getElementById('btn-review-skill'),
+  btnCopySkill: document.getElementById('btn-copy-skill'),
+  btnDownloadSkill: document.getElementById('btn-download-skill'),
+  btnToggleAllColors: document.getElementById('btn-toggle-all-colors'),
+  skillTechStack: document.getElementById('skill-tech-stack'),
+  skillColors: document.getElementById('skill-colors'),
+  skillFonts: document.getElementById('skill-fonts'),
+  skillFontsNote: document.getElementById('skill-fonts-note'),
+
+  // Compact Logs Bar & Modals
+  compLogBadge: document.getElementById('comp-log-badge'),
+  compLogLatest: document.getElementById('comp-log-latest'),
+  compLogCount: document.getElementById('comp-log-count'),
+  btnCopyCompLogs: document.getElementById('btn-copy-comp-logs'),
+  btnOpenLogsModal: document.getElementById('btn-open-logs-modal'),
+
+  skillModal: document.getElementById('skill-modal'),
+  skillModalDomain: document.getElementById('skill-modal-domain'),
+  skillModalRendered: document.getElementById('skill-modal-rendered'),
+  skillRawPreview: document.getElementById('skill-raw-preview'),
+  btnSkillViewFormatted: document.getElementById('btn-skill-view-formatted'),
+  btnSkillViewRaw: document.getElementById('btn-skill-view-raw'),
+  modalCopySkill: document.getElementById('modal-copy-skill'),
+  modalDownloadSkill: document.getElementById('modal-download-skill'),
+  btnCloseSkillModal: document.getElementById('btn-close-skill-modal'),
+
+  logsModal: document.getElementById('logs-modal'),
+  logsModalCount: document.getElementById('logs-modal-count'),
+  compTerminalLog: document.getElementById('comp-terminal-log'),
+  btnModalCopyLogs: document.getElementById('btn-modal-copy-logs'),
+  btnCloseLogsModal: document.getElementById('btn-close-logs-modal'),
+
+  toastRegion: document.getElementById('toast-region')
+};
+
+function toast(message, isError = false) {
+  const item = document.createElement('div');
+  item.className = `toast${isError ? ' is-error' : ''}`;
+  item.textContent = message;
+  el.toastRegion.appendChild(item);
+  setTimeout(() => {
+    item.style.opacity = '0';
+    item.style.transform = 'translateY(6px)';
+    item.style.transition = 'opacity 180ms ease, transform 180ms ease';
+    setTimeout(() => item.remove(), 200);
+  }, 2800);
+}
+
+function formatBytesToMB(bytes) {
+  const num = Number(bytes) || 0;
+  return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatStorageMB(bytes) {
+  const mb = (Number(bytes) || 0) / (1024 * 1024);
+  return `${mb.toFixed(1)} MB`;
+}
+
+function formatDuration(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  const secs = String(totalSec % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+function nowTime() {
+  return new Date().toTimeString().slice(0, 8);
+}
+
+function extractDomain(rawUrl) {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, '');
+  } catch {
+    return rawUrl || 'Unknown Target';
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function copyText(text, successMsg) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(successMsg);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    document.body.removeChild(area);
+    toast(successMsg);
+  }
+}
+
+function switchView(targetView) {
+  closeSkillModal();
+  closeLogsModal();
+  state.view = targetView;
+  el.stage.setAttribute('data-view', targetView);
+  el.breadcrumbLabel.textContent = VIEW_TITLES[targetView] || 'Workstation';
+  el.btnBackCapture.classList.toggle('hidden', targetView === 'capture');
+
+  document.getElementById('view-capture').setAttribute('aria-hidden', String(targetView !== 'capture'));
+  document.getElementById('view-generating').setAttribute('aria-hidden', String(targetView !== 'generating'));
+  document.getElementById('view-complete').setAttribute('aria-hidden', String(targetView !== 'complete'));
+
+  if (targetView === 'capture') {
+    loadHistory();
+  }
+  renderHistory();
+}
+
+function syncManualTriggerControl() {
+  const headfulOn = el.optHeadful.checked;
+  el.optManualTrigger.disabled = !headfulOn;
+  el.manualTriggerCard.classList.toggle('is-disabled', !headfulOn);
+  if (!headfulOn) {
+    el.optManualTrigger.checked = false;
+  }
+}
+
+function updateAdvancedSummary() {
+  syncManualTriggerControl();
+  const mode = el.optHeadful.checked ? 'Headful' : 'Headless';
+  const trigger = el.optHeadful.checked && el.optManualTrigger.checked ? 'Manual Trigger' : 'Auto';
+  el.advancedSummary.textContent = `${mode} · ${trigger} · ${state.scrollDelayMs}ms`;
+}
+
+function selectPreset(presetKey, applySettings = true) {
+  state.preset = presetKey;
+  el.presetPills.forEach((pill) => {
+    const active = pill.dataset.preset === presetKey;
+    pill.classList.toggle('is-active', active);
+    pill.setAttribute('aria-checked', String(active));
+  });
+
+  if (applySettings && PRESET_CONFIG[presetKey]) {
+    const cfg = PRESET_CONFIG[presetKey];
+    el.optHeadful.checked = cfg.headful;
+    el.optManualTrigger.checked = cfg.manualTrigger;
+    el.optSnapshotDom.checked = cfg.snapshotDom;
+    selectPacing(cfg.scrollDelayMs, false);
+  }
+  updateAdvancedSummary();
+}
+
+function selectPacing(ms, clearPreset = false) {
+  state.scrollDelayMs = Number(ms) || 450;
+  el.pacingBtns.forEach((btn) => {
+    const active = Number(btn.dataset.pacing) === state.scrollDelayMs;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-checked', String(active));
+  });
+  if (clearPreset) {
+    el.presetPills.forEach((p) => {
+      p.classList.remove('is-active');
+      p.setAttribute('aria-checked', 'false');
+    });
+  }
+  updateAdvancedSummary();
+}
+
+function toggleAdvancedPanel() {
+  const expanded = el.btnAdvancedToggle.getAttribute('aria-expanded') === 'true';
+  el.btnAdvancedToggle.setAttribute('aria-expanded', String(!expanded));
+  el.advancedPanel.hidden = expanded;
+}
+
+function inferLogLevel(rawLine) {
+  const lower = String(rawLine || '').toLowerCase();
+  if (lower.includes('error') || lower.includes('failed') || lower.includes('cancelled')) return 'err';
+  if (lower.includes('warning') || lower.includes('paused') || lower.includes('timeout')) return 'warn';
+  if (lower.includes('complete') || lower.includes('ready')) return 'done';
+  if (lower.includes('captured') || lower.includes('asset') || lower.includes('stream')) return 'asset';
+  return 'info';
+}
+
+function updateLogsSummaryBar() {
+  const count = state.logs.length;
+  el.compLogCount.textContent = `${count} ${count === 1 ? 'entry' : 'entries'}`;
+  el.logsModalCount.textContent = `${count} ${count === 1 ? 'log entry' : 'log entries'}`;
+
+  if (!count) {
+    el.compLogBadge.textContent = 'READY';
+    el.compLogBadge.classList.remove('is-error');
+    el.compLogLatest.textContent = 'No log lines recorded yet.';
+    return;
+  }
+
+  const latest = state.logs[count - 1];
+  const tagMap = { info: 'INFO', asset: 'ASSET', done: 'DONE', warn: 'WARN', err: 'ERR' };
+  el.compLogBadge.textContent = tagMap[latest.level] || 'INFO';
+  el.compLogBadge.classList.toggle('is-error', latest.level === 'err');
+  el.compLogLatest.textContent = latest.message || 'Capture run updated.';
+}
+
+function appendLog(entry, level = null) {
+  let time = nowTime();
+  let cleanMsg = '';
+  let resolvedLevel = level || 'info';
+
+  if (entry && typeof entry === 'object') {
+    time = String(entry.time || nowTime()).slice(0, 8);
+    cleanMsg = String(entry.message || '');
+    resolvedLevel = level || entry.level || inferLogLevel(cleanMsg);
+  } else {
+    cleanMsg = String(entry || '');
+    const prefixMatch = cleanMsg.match(/^\[([^\]]+)\]\s*(.*)$/);
+    if (prefixMatch) {
+      time = prefixMatch[1].slice(0, 8);
+      cleanMsg = prefixMatch[2];
+    }
+    resolvedLevel = level || inferLogLevel(cleanMsg);
+  }
+
+  state.logs.push({ time, level: resolvedLevel, message: cleanMsg });
+  const tagMap = { info: 'INFO', asset: 'ASSET', done: 'DONE', warn: 'WARN', err: 'ERR' };
+  const html = `
+    <span class="log-time">${escapeHtml(time)}</span>
+    <span class="log-tag">${tagMap[resolvedLevel] || 'INFO'}</span>
+    <span class="log-msg">${escapeHtml(cleanMsg)}</span>
+  `;
+
+  const line = document.createElement('div');
+  line.className = `log-line log-${resolvedLevel}`;
+  line.innerHTML = html;
+  el.terminalLog.appendChild(line);
+  el.terminalLog.scrollTop = el.terminalLog.scrollHeight;
+
+  const compLine = document.createElement('div');
+  compLine.className = `log-line log-${resolvedLevel}`;
+  compLine.innerHTML = html;
+  el.compTerminalLog.appendChild(compLine);
+  el.compTerminalLog.scrollTop = el.compTerminalLog.scrollHeight;
+
+  updateLogsSummaryBar();
+}
+
+function clearLogs() {
+  state.logs = [];
+  el.terminalLog.innerHTML = '';
+  el.compTerminalLog.innerHTML = '';
+  updateLogsSummaryBar();
+}
+
+function setPipelineStep(activeStep, allDone = false) {
+  el.pipelineSteps.forEach((stepEl) => {
+    const num = Number(stepEl.dataset.step);
+    stepEl.classList.toggle('is-done', allDone ? true : num < activeStep);
+    stepEl.classList.toggle('is-active', !allDone && num === activeStep);
+  });
+}
+
+function setGeneratingStatus(status, label, phaseText = '', isTerminal = false) {
+  el.genStatusPill.setAttribute('data-state', status);
+  el.genStatusText.textContent = label;
+  el.terminalIndicator.classList.toggle('is-live', status === 'running');
+  el.manualTriggerBanner.classList.toggle('hidden', status !== 'paused');
+  el.btnCancelJob.classList.toggle('hidden', isTerminal);
+  el.btnCancelBlocking.classList.toggle('hidden', !state.blockingJobId || isTerminal);
+  if (phaseText) el.genPhaseLabel.textContent = phaseText;
+
+  if (status === 'running' || status === 'paused') {
+    el.sidebarActiveJob.classList.remove('hidden');
+    el.sidebarActiveStatus.textContent = label;
+  } else {
+    el.sidebarActiveJob.classList.add('hidden');
+  }
+}
+
+function setProgress(pct, stepNum = null, allDone = false) {
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  el.genProgressFill.style.width = `${clamped}%`;
+  el.genProgressTrack.setAttribute('aria-valuenow', String(clamped));
+
+  if (allDone) {
+    setPipelineStep(4, true);
+  } else if (stepNum) {
+    setPipelineStep(stepNum, false);
+  } else if (clamped < 25) {
+    setPipelineStep(1, false);
+  } else if (clamped < 60) {
+    setPipelineStep(2, false);
+  } else if (clamped < 88) {
+    setPipelineStep(3, false);
+  } else {
+    setPipelineStep(4, false);
+  }
+}
+
+function startElapsedTimer(startTimestamp = Date.now()) {
+  stopElapsedTimer();
+  state.startedAt = startTimestamp;
+  const formatted = formatDuration(Date.now() - state.startedAt);
+  el.genElapsed.textContent = formatted;
+  el.compElapsed.textContent = formatted;
+  state.elapsedTimer = setInterval(() => {
+    const val = formatDuration(Date.now() - state.startedAt);
+    el.genElapsed.textContent = val;
+    el.compElapsed.textContent = val;
+  }, 1000);
+}
+
+function stopElapsedTimer() {
+  if (state.elapsedTimer) {
+    clearInterval(state.elapsedTimer);
+    state.elapsedTimer = null;
+  }
+}
+
+const GENERIC_FONT_SET = new Set([
+  'helvetica',
+  'helvetica neue',
+  'arial',
+  'arial black',
+  'segoe ui',
+  'segoe ui emoji',
+  'segoe ui symbol',
+  'roboto',
+  'times',
+  'times new roman',
+  'courier',
+  'courier new',
+  'georgia',
+  'verdana',
+  'tahoma',
+  'trebuchet ms',
+  'system-ui',
+  '-apple-system',
+  'blinkmacsystemfont',
+  'ui-sans-serif',
+  'ui-serif',
+  'ui-monospace',
+  'sans-serif',
+  'serif',
+  'monospace',
+  'cursive',
+  'fantasy',
+  'emoji',
+  'math',
+  'fangsong',
+  'apple color emoji',
+  'noto color emoji',
+  'liberation sans',
+  'liberation mono',
+  'dejavu sans',
+  'consolas',
+  'menlo',
+  'monaco',
+  'lucida console',
+  'inherit',
+  'initial',
+  'unset'
+]);
+
+function normalizeColorToHex(raw) {
+  const str = String(raw || '').trim().toLowerCase();
+  if (!str) return null;
+
+  const hexMatch = str.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+  if (hexMatch) {
+    let hex = hexMatch[1];
+    if (hex.length === 3) {
+      hex = hex.split('').map((ch) => ch + ch).join('');
+    } else if (hex.length === 8) {
+      if (hex.slice(6) === '00') return null;
+      hex = hex.slice(0, 6);
+    }
+    return `#${hex}`;
+  }
+
+  const rgbMatch = str.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*[,/]\s*([\d.]+))?\s*\)$/);
+  if (rgbMatch) {
+    const alpha = rgbMatch[4] !== undefined ? Number(rgbMatch[4]) : 1;
+    if (alpha <= 0.05) return null;
+    const toHex = (n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0');
+    return `#${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`;
+  }
+
+  return null;
+}
+
+function hexToRgb(hex) {
+  const clean = hex.slice(1);
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16)
+  };
+}
+
+function colorSaturationAndDistance(rgb) {
+  const max = Math.max(rgb.r, rgb.g, rgb.b);
+  const min = Math.min(rgb.r, rgb.g, rgb.b);
+  const chroma = max - min;
+  const lum = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
+  return { chroma, lum };
+}
+
+function curateColors(rawColors) {
+  const unique = [];
+  const seen = new Set();
+  for (const item of rawColors) {
+    const hex = normalizeColorToHex(item);
+    if (hex && !seen.has(hex)) {
+      seen.add(hex);
+      unique.push(hex);
+    }
+  }
+
+  const analyzed = unique.map((hex) => {
+    const rgb = hexToRgb(hex);
+    const { chroma, lum } = colorSaturationAndDistance(rgb);
+    return { hex, rgb, chroma, lum };
+  });
+
+  // Separate vibrant brand tones from extreme generic blacks/whites
+  const nonExtreme = analyzed.filter((c) => !(c.chroma < 8 && (c.lum < 14 || c.lum > 243)));
+  const pool = nonExtreme.length >= 4 ? nonExtreme : analyzed;
+
+  // Prefer higher-chroma hues first, then distinct structural surfaces
+  const sorted = [...pool].sort((a, b) => {
+    const aBrand = a.chroma > 20 ? 1 : 0;
+    const bBrand = b.chroma > 20 ? 1 : 0;
+    if (aBrand !== bBrand) return bBrand - aBrand;
+    return b.chroma - a.chroma;
+  });
+
+  const curated = [];
+  for (const cand of sorted) {
+    const tooClose = curated.some((picked) => {
+      const dr = picked.rgb.r - cand.rgb.r;
+      const dg = picked.rgb.g - cand.rgb.g;
+      const db = picked.rgb.b - cand.rgb.b;
+      return Math.sqrt(dr * dr + dg * dg + db * db) < 34;
+    });
+    if (!tooClose) {
+      curated.push(cand);
+      if (curated.length >= 8) break;
+    }
+  }
+
+  return {
+    allColors: unique,
+    curatedColors: curated.map((c) => c.hex)
+  };
+}
+
+function renderColorSwatches() {
+  const list = state.showAllColors ? state.allColors : state.curatedColors;
+  const hasMore = state.allColors.length > state.curatedColors.length;
+
+  el.btnToggleAllColors.classList.toggle('hidden', !hasMore);
+  if (hasMore) {
+    el.btnToggleAllColors.textContent = state.showAllColors
+      ? `Show primary (${state.curatedColors.length})`
+      : `Show all colors (${state.allColors.length})`;
+  }
+
+  if (!list.length) {
+    el.skillColors.innerHTML = '<span class="skill-placeholder">No static palette swatches extracted</span>';
+    return;
+  }
+
+  el.skillColors.innerHTML = list
+    .map(
+      (hex) => `
+      <button type="button" class="swatch-card" data-hex="${escapeHtml(hex)}" title="Click to copy ${escapeHtml(hex)}">
+        <span class="swatch-block" style="background:${escapeHtml(hex)}">
+          <span class="swatch-copied-badge">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            Copied
+          </span>
+        </span>
+        <span class="swatch-meta">
+          <span class="swatch-hex">${escapeHtml(hex)}</span>
+          <svg class="swatch-copy-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+        </span>
+      </button>`
+    )
+    .join('');
+
+  el.skillColors.querySelectorAll('.swatch-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      const hex = card.dataset.hex;
+      copyText(hex, `Copied ${hex}`);
+      card.classList.add('is-copied');
+      clearTimeout(card._copyTimer);
+      card._copyTimer = setTimeout(() => card.classList.remove('is-copied'), 1300);
+    });
+  });
+}
+
+function curateFontSpecimens(rawFonts) {
+  const seen = new Set();
+  const cleaned = [];
+
+  for (const entry of rawFonts) {
+    const parts = String(entry || '').split(',');
+    for (const part of parts) {
+      const name = part.replace(/^['"\s]+|['"\s]+$/g, '').trim();
+      if (!name || name.startsWith('var(') || name.startsWith('__next_font')) continue;
+      const lower = name.toLowerCase();
+      if (GENERIC_FONT_SET.has(lower)) continue;
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      cleaned.push(name);
+    }
+  }
+
+  return cleaned.slice(0, 8).map((name, idx) => {
+    const lower = name.toLowerCase();
+    let kind = 'sans';
+    let role = idx === 0 ? 'Primary / UI' : 'Display / Sans';
+    if (/(mono|code|writer|jetbrains|fira|inconsolata|ibm plex mono|space mono|source code)/.test(lower)) {
+      kind = 'mono';
+      role = 'Code / Mono';
+    } else if (/(serif|lyon|garamond|playfair|merriweather|lora|libre baskerville|newsreader|editorial|tiempos|instrument serif)/.test(lower)) {
+      kind = 'serif';
+      role = 'Editorial / Serif';
+    } else if (/(display|headline|grotesk|grotesque|syne|clash|cabinet)/.test(lower)) {
+      kind = 'sans';
+      role = 'Display / Brand';
+    }
+    return { name, kind, role };
+  });
+}
+
+function formatInlineMarkdown(escapedLine) {
+  return escapedLine
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+}
+
+function renderFormattedSkillMarkdown(rawMd) {
+  if (!rawMd) {
+    el.skillModalRendered.innerHTML = '<p class="skill-placeholder">Loading SKILL.md...</p>';
+    return;
+  }
+
+  const lines = String(rawMd).replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let inCode = false;
+  let codeLines = [];
+  let inList = false;
+
+  const closeList = () => {
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    if (rawLine.trim().startsWith('```')) {
+      closeList();
+      if (!inCode) {
+        inCode = true;
+        codeLines = [];
+      } else {
+        out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+        inCode = false;
+      }
+      continue;
+    }
+
+    if (inCode) {
+      codeLines.push(rawLine);
+      continue;
+    }
+
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+
+    if (trimmed.startsWith('### ')) {
+      closeList();
+      out.push(`<h3>${formatInlineMarkdown(escapeHtml(trimmed.slice(4)))}</h3>`);
+    } else if (trimmed.startsWith('## ')) {
+      closeList();
+      out.push(`<h2>${formatInlineMarkdown(escapeHtml(trimmed.slice(3)))}</h2>`);
+    } else if (trimmed.startsWith('# ')) {
+      closeList();
+      out.push(`<h1>${formatInlineMarkdown(escapeHtml(trimmed.slice(2)))}</h1>`);
+    } else if (trimmed.startsWith('> ')) {
+      closeList();
+      out.push(`<blockquote>${formatInlineMarkdown(escapeHtml(trimmed.slice(2)))}</blockquote>`);
+    } else if (/^[-*]\s+/.test(trimmed)) {
+      if (!inList) {
+        out.push('<ul>');
+        inList = true;
+      }
+      out.push(`<li>${formatInlineMarkdown(escapeHtml(trimmed.replace(/^[-*]\s+/, '')))}</li>`);
+    } else {
+      closeList();
+      out.push(`<p>${formatInlineMarkdown(escapeHtml(trimmed))}</p>`);
+    }
+  }
+
+  closeList();
+  if (inCode && codeLines.length) {
+    out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+  }
+
+  el.skillModalRendered.innerHTML = out.join('');
+}
+
+function setSkillModalMode(mode) {
+  state.skillModalView = mode;
+  const isRaw = mode === 'raw';
+  el.btnSkillViewFormatted.classList.toggle('is-active', !isRaw);
+  el.btnSkillViewFormatted.setAttribute('aria-selected', String(!isRaw));
+  el.btnSkillViewRaw.classList.toggle('is-active', isRaw);
+  el.btnSkillViewRaw.setAttribute('aria-selected', String(isRaw));
+  el.skillModalRendered.classList.toggle('hidden', isRaw);
+  el.skillRawPreview.classList.toggle('hidden', !isRaw);
+}
+
+function openSkillModal() {
+  el.skillModal.classList.remove('hidden');
+  el.skillModal.setAttribute('aria-hidden', 'false');
+}
+
+function closeSkillModal() {
+  el.skillModal.classList.add('hidden');
+  el.skillModal.setAttribute('aria-hidden', 'true');
+}
+
+function openLogsModal() {
+  el.logsModal.classList.remove('hidden');
+  el.logsModal.setAttribute('aria-hidden', 'false');
+  el.compTerminalLog.scrollTop = el.compTerminalLog.scrollHeight;
+}
+
+function closeLogsModal() {
+  el.logsModal.classList.add('hidden');
+  el.logsModal.setAttribute('aria-hidden', 'true');
+}
+
+function resetSkillInspector() {
+  state.skillMarkdown = '';
+  state.allColors = [];
+  state.curatedColors = [];
+  state.showAllColors = false;
+  el.btnToggleAllColors.classList.add('hidden');
+  el.skillTechStack.innerHTML = '<span class="skill-placeholder">Scanning runtime libraries...</span>';
+  el.skillColors.innerHTML = '<span class="skill-placeholder">Extracting computed palette...</span>';
+  el.skillFonts.innerHTML = '<span class="skill-placeholder">Inspecting font-face rules...</span>';
+  el.skillFontsNote.textContent = '';
+  el.skillRawPreview.textContent = 'Loading SKILL.md...';
+  el.skillModalRendered.innerHTML = '<p class="skill-placeholder">Loading SKILL.md...</p>';
+}
+
+function renderSkillData(detail = {}, markdown = '') {
+  if (markdown) {
+    state.skillMarkdown = markdown;
+    el.skillRawPreview.textContent = markdown;
+    renderFormattedSkillMarkdown(markdown);
+  }
+
+  const targetUrl = detail.url || detail.targetUrl || state.activeJob?.url || '';
+  el.skillModalDomain.textContent = targetUrl ? extractDomain(targetUrl) : 'Design DNA & engineering guidelines';
+
+  const tokens = detail.designTokens || {};
+  let stack = Array.isArray(detail.detectedTech) ? detail.detectedTech : [];
+  if (!stack.length && markdown) {
+    const known = ['Next.js', 'SvelteKit', 'React', 'Three.js', 'GSAP', 'Lenis', 'Tailwind CSS', 'WebGL', 'Framer', 'Vite', 'Spline'];
+    stack = known.filter((lib) => new RegExp(`\\b${lib.replace('.', '\\.')}`, 'i').test(markdown));
+  }
+  el.skillTechStack.innerHTML = stack.length
+    ? stack.map((item) => `<span class="tech-pill">${escapeHtml(item)}</span>`).join('')
+    : '<span class="skill-placeholder">HTML / CSS / JavaScript</span>';
+
+  let rawColors = Array.isArray(tokens.colors) ? tokens.colors : [];
+  if (!rawColors.length && markdown) {
+    rawColors = markdown.match(/#[0-9a-fA-F]{3,6}\b/g) || [];
+  }
+  const { allColors, curatedColors } = curateColors(rawColors);
+  state.allColors = allColors;
+  state.curatedColors = curatedColors;
+  state.showAllColors = false;
+  renderColorSwatches();
+
+  const rawFonts = Array.isArray(tokens.fonts) ? tokens.fonts : [];
+  const specimens = curateFontSpecimens(rawFonts);
+  el.skillFontsNote.textContent = specimens.length
+    ? `${specimens.length} custom ${specimens.length === 1 ? 'font' : 'fonts'}`
+    : '';
+  el.skillFonts.innerHTML = specimens.length
+    ? specimens
+        .map(
+          (font) => `
+      <div class="font-card">
+        <div class="font-card-left">
+          <div class="font-aa is-${font.kind}" aria-hidden="true">Aa</div>
+          <div class="font-card-meta">
+            <span class="font-name">${escapeHtml(font.name)}</span>
+            <span class="font-sample-line">ABCDEFGHIJKLM · 0123456789</span>
+          </div>
+        </div>
+        <span class="font-role-badge is-${font.kind}">${escapeHtml(font.role)}</span>
+      </div>`
+        )
+        .join('')
+    : '<span class="skill-placeholder">System default stack (no custom web fonts detected)</span>';
+}
+
+async function fetchJobDetail(jobId) {
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+    if (!res.ok) throw new Error('Job details unavailable');
+    const detail = await res.json();
+    if (state.activeJobId !== jobId) return;
+
+    state.assetCount = Number(detail.assetCount || state.assetCount || 0);
+    state.totalBytes = Number(detail.totalBytes || state.totalBytes || 0);
+    populateCompleteScreen(detail);
+    renderSkillData(detail, detail.skillMarkdown || '');
+
+    if (Array.isArray(detail.logs) && detail.logs.length > 0) {
+      clearLogs();
+      detail.logs.forEach((entry) => appendLog(entry));
+    } else if (state.logs.length === 0) {
+      const targetUrl = detail.url || detail.targetUrl || '';
+      appendLog(
+        detail.status === 'failed' || detail.status === 'cancelled'
+          ? (detail.message || detail.error || 'Capture stopped.')
+          : `Loaded clone for ${targetUrl} (${state.assetCount} assets, ${formatBytesToMB(state.totalBytes)}).`,
+        detail.status === 'completed' ? 'done' : 'err'
+      );
+    }
+  } catch {
+    el.skillRawPreview.textContent = 'SKILL.md could not be loaded for this clone.';
+  }
+}
+
+function closeEventStream() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+}
+
+function populateCompleteScreen(job) {
+  const jobId = job.jobId || job.id;
+  const isFailed = job.status === 'failed' || job.status === 'cancelled';
+
+  el.compStatusPill.setAttribute('data-state', isFailed ? 'failed' : 'completed');
+  el.compStatusText.textContent = job.status === 'cancelled' ? 'Cancelled' : isFailed ? 'Failed' : 'Completed';
+  el.compTargetUrl.textContent = job.url || job.targetUrl || 'https://example.com';
+  el.compJobId.textContent = jobId ? `job_${jobId}` : 'job_—';
+  el.compTitle.textContent = job.title ? `${job.title} — Ready` : 'Clone Bundle Ready';
+  el.compAssets.textContent = String(job.assetCount ?? state.assetCount ?? 0);
+  el.compSize.textContent = formatBytesToMB(job.totalBytes ?? state.totalBytes ?? 0);
+  el.compZipSize.textContent = job.zipBytes || job.zipSize
+    ? `${formatBytesToMB(job.zipBytes || job.zipSize)} zip`
+    : 'archive ready';
+
+  if (job.duration) {
+    el.compElapsed.textContent = job.duration;
+  } else if (job.createdAt) {
+    el.compElapsed.textContent = new Date(job.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  el.actDownload.href = `/api/jobs/${encodeURIComponent(jobId)}/download`;
+  el.actPreview.href = `/preview/${encodeURIComponent(jobId)}/`;
+  const skillHref = `/api/jobs/${encodeURIComponent(jobId)}/skill`;
+  el.btnDownloadSkill.href = skillHref;
+  el.modalDownloadSkill.href = skillHref;
+}
+
+function openJob(job) {
+  const jobId = job.jobId || job.id;
+  const targetUrl = job.url || job.targetUrl || '';
+  state.activeJobId = jobId;
+  state.activeJob = job;
+  state.blockingJobId = job.blockingJobId || null;
+  state.assetCount = Number(job.assetCount || 0);
+  state.totalBytes = Number(job.totalBytes || 0);
+
+  if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+    clearLogs();
+    resetSkillInspector();
+    populateCompleteScreen(job);
+    if (Array.isArray(job.logs) && job.logs.length > 0) {
+      job.logs.forEach((entry) => appendLog(entry));
+    } else {
+      appendLog(
+        job.status === 'failed' || job.status === 'cancelled'
+          ? (job.message || job.error || 'Capture stopped.')
+          : `Loaded clone for ${targetUrl} (${state.assetCount} assets, ${formatBytesToMB(state.totalBytes)}).`,
+        job.status === 'completed' ? 'done' : 'err'
+      );
+    }
+    switchView('complete');
+    fetchJobDetail(jobId);
+    return;
+  }
+
+  state.runningJobId = jobId;
+  el.sidebarActiveDomain.textContent = extractDomain(targetUrl);
+  el.genTargetUrl.textContent = targetUrl || 'https://example.com';
+  el.genJobId.textContent = `job_${jobId}`;
+  el.genTelAssets.textContent = String(state.assetCount);
+  el.genTelSize.textContent = formatBytesToMB(state.totalBytes);
+  el.genTelPreset.textContent = PRESET_CONFIG[state.preset]?.label || 'Custom';
+
+  clearLogs();
+  resetSkillInspector();
+  applySnapshotToGeneratingView(job);
+  startElapsedTimer(job.createdAt || Date.now());
+  switchView('generating');
+  connectEventStream(jobId);
+}
+
+function applySnapshotToGeneratingView(snap) {
+  state.blockingJobId = snap.blockingJobId || null;
+  const meta = STATUS_STAGE_MAP[snap.status] || { step: 1, pct: 12, state: 'running', badge: snap.status || 'Capturing' };
+  const isTerminal = snap.status === 'completed' || snap.status === 'failed' || snap.status === 'cancelled';
+
+  if (typeof snap.assetCount === 'number') {
+    state.assetCount = snap.assetCount;
+    el.genTelAssets.textContent = String(snap.assetCount);
+  }
+  if (typeof snap.totalBytes === 'number') {
+    state.totalBytes = snap.totalBytes;
+    el.genTelSize.textContent = formatBytesToMB(snap.totalBytes);
+  }
+
+  setProgress(meta.pct, meta.step, snap.status === 'completed');
+  setGeneratingStatus(meta.state, meta.badge, snap.message || '', isTerminal);
+}
+
+function connectEventStream(jobId) {
+  closeEventStream();
+  const es = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events`);
+  state.eventSource = es;
+
+  es.addEventListener('status', (e) => {
+    let snap;
+    try {
+      snap = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+
+    state.activeJob = { ...(state.activeJob || {}), ...snap };
+    applySnapshotToGeneratingView(snap);
+
+    if (snap.status === 'completed') {
+      stopElapsedTimer();
+      closeEventStream();
+      state.runningJobId = null;
+
+      const completedJob = {
+        ...snap,
+        url: snap.targetUrl || state.activeJob?.url,
+        duration: el.genElapsed.textContent
+      };
+      state.activeJob = completedJob;
+      populateCompleteScreen(completedJob);
+      fetchJobDetail(jobId);
+      loadHistory();
+
+      setTimeout(() => {
+        if (state.activeJobId === jobId) {
+          switchView('complete');
+        }
+      }, 420);
+    } else if (snap.status === 'failed' || snap.status === 'cancelled') {
+      stopElapsedTimer();
+      closeEventStream();
+      state.runningJobId = null;
+      loadHistory();
+    }
+  });
+
+  es.addEventListener('progress', (e) => {
+    try {
+      const data = JSON.parse(e.data);
+      if (typeof data.assetCount === 'number') {
+        state.assetCount = data.assetCount;
+        el.genTelAssets.textContent = String(data.assetCount);
+      }
+      if (typeof data.totalBytes === 'number') {
+        state.totalBytes = data.totalBytes;
+        el.genTelSize.textContent = formatBytesToMB(data.totalBytes);
+      }
+    } catch {}
+  });
+
+  es.addEventListener('log', (e) => {
+    try {
+      const data = JSON.parse(e.data);
+      if (data.line) appendLog(data.line);
+    } catch {
+      appendLog(String(e.data));
+    }
+  });
+
+  es.onerror = () => {
+    const curState = el.genStatusPill.getAttribute('data-state');
+    if (curState === 'completed' || curState === 'failed') {
+      closeEventStream();
+    }
+  };
+}
+
+async function startClone(urlOverride = null) {
+  const rawUrl = (urlOverride || el.urlInput.value || '').trim();
+  if (!rawUrl) {
+    toast('Please enter a target URL to clone', true);
+    el.urlInput.focus();
+    return;
+  }
+
+  const normalizedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  el.urlInput.value = normalizedUrl;
+  el.btnClearUrl.classList.remove('hidden');
+
+  const payload = {
+    url: normalizedUrl,
+    headful: el.optHeadful.checked,
+    waitForManualStart: el.optHeadful.checked && el.optManualTrigger.checked,
+    scrollStepDelayMs: state.scrollDelayMs,
+    snapshotDomFallback: el.optSnapshotDom.checked
+  };
+
+  el.btnStartClone.disabled = true;
+  try {
+    const res = await fetch('/api/clone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Clone failed (${res.status})`);
+    }
+
+    openJob(data);
+    appendLog(`Started ${PRESET_CONFIG[state.preset]?.label || 'Custom'} capture for ${normalizedUrl}`, 'info');
+  } catch (err) {
+    toast(err.message || 'Unable to start capture', true);
+  } finally {
+    el.btnStartClone.disabled = false;
+  }
+}
+
+async function triggerManualCapture() {
+  if (!state.activeJobId) return;
+  el.btnManualStart.disabled = true;
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(state.activeJobId)}/start-capture`, {
+      method: 'POST'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to resume capture');
+    appendLog('Manual trigger confirmed — sweeping DOM & capturing assets...', 'info');
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    el.btnManualStart.disabled = false;
+  }
+}
+
+async function cancelJobById(jobId, buttonEl) {
+  if (!jobId) return;
+  if (buttonEl) buttonEl.disabled = true;
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Cancel failed');
+    toast('Capture cancelled');
+  } catch (err) {
+    toast(err.message, true);
+    if (buttonEl) buttonEl.disabled = false;
+  }
+}
+
+async function loadHistory() {
+  try {
+    const res = await fetch('/api/history');
+    if (!res.ok) throw new Error('History unavailable');
+    const data = await res.json();
+    const items = Array.isArray(data.clones) ? data.clones : [];
+    state.history = items;
+
+    const totalBytes = Number(data.totalDiskBytes || 0);
+    const tempBytes = Number(data.tempBytes || 0);
+    const formatted = formatStorageMB(totalBytes);
+    el.storageTotal.textContent = formatted;
+    el.sidebarStorageLabel.textContent = formatted;
+    el.sidebarTempLabel.textContent = `${formatStorageMB(tempBytes)} temp`;
+    el.btnPurgeTemp.disabled = tempBytes === 0;
+    const totalMB = totalBytes / (1024 * 1024);
+    el.sidebarStorageFill.style.width = `${Math.min(100, Math.max(totalBytes > 0 ? 4 : 0, (totalMB / 1024) * 100))}%`;
+
+    renderHistory();
+  } catch {
+    state.history = [];
+    el.storageTotal.textContent = '0.0 MB';
+    el.sidebarStorageLabel.textContent = '0.0 MB';
+    el.sidebarTempLabel.textContent = '0.0 MB temp';
+    el.sidebarStorageFill.style.width = '0%';
+    renderHistory();
+  }
+}
+
+function renderHistory() {
+  const query = (el.librarySearch.value || '').trim().toLowerCase();
+  const filtered = state.history.filter((item) => {
+    if (!query) return true;
+    const hay = `${item.title || ''} ${item.domain || ''} ${item.url || ''} ${item.id || ''}`.toLowerCase();
+    return hay.includes(query);
+  });
+
+  el.sidebarCount.textContent = String(state.history.length);
+  el.libraryCount.textContent = String(state.history.length);
+
+  el.sidebarList.innerHTML = '';
+  if (!filtered.length) {
+    el.sidebarEmpty.classList.remove('hidden');
+    el.sidebarEmptyText.textContent = query ? `No matches for "${query}"` : 'No saved clones yet';
+  } else {
+    el.sidebarEmpty.classList.add('hidden');
+    filtered.forEach((item) => {
+      const jobId = item.id;
+      const domain = item.domain || extractDomain(item.url);
+      const sizeStr = formatStorageMB(item.diskBytes || item.totalBytes || 0);
+      const row = document.createElement('div');
+      row.className = `sidebar-item${state.activeJobId === jobId && state.view !== 'capture' ? ' is-selected' : ''}`;
+      row.tabIndex = 0;
+      row.innerHTML = `
+        <div class="sidebar-item-main">
+          <span class="sidebar-item-domain">${escapeHtml(domain)}</span>
+          <span class="sidebar-item-meta">${escapeHtml(sizeStr)} · ${item.assetCount || 0} assets</span>
+        </div>
+        <button type="button" class="sidebar-item-del" data-delete-id="${escapeHtml(jobId)}" title="Delete clone" aria-label="Delete ${escapeHtml(domain)}">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+          </svg>
+        </button>
+      `;
+      row.addEventListener('click', (e) => {
+        const del = e.target.closest('[data-delete-id]');
+        if (del) {
+          e.stopPropagation();
+          deleteJob(del.dataset.deleteId);
+          return;
+        }
+        openJob({ ...item, status: 'completed' });
+      });
+      el.sidebarList.appendChild(row);
+    });
+  }
+
+  el.libraryGrid.innerHTML = '';
+  if (!filtered.length) {
+    el.libraryEmpty.classList.remove('hidden');
+    el.libraryEmptyTitle.textContent = query ? 'No matching clones' : 'No saved clones yet';
+    el.libraryEmptyDesc.textContent = query
+      ? `No saved captures match "${query}".`
+      : 'Paste a URL above or pick a sample site to start your first capture.';
+  } else {
+    el.libraryEmpty.classList.add('hidden');
+    filtered.slice(0, 6).forEach((item) => {
+      const domain = item.domain || extractDomain(item.url);
+      const sizeStr = formatBytesToMB(item.diskBytes || item.totalBytes || 0);
+      const assets = item.assetCount ?? 0;
+      const techLabel = Array.isArray(item.detectedTech) && item.detectedTech.length > 0
+        ? item.detectedTech[0]
+        : 'Static + Next.js';
+
+      const card = document.createElement('article');
+      card.className = 'clone-card';
+      card.tabIndex = 0;
+      card.innerHTML = `
+        <div class="clone-card-top">
+          <div style="min-width:0">
+            <div class="clone-domain">${escapeHtml(domain)}</div>
+            <div class="clone-url">${escapeHtml(item.url || '')}</div>
+          </div>
+          <span class="status-pill" data-state="completed">
+            <span class="status-dot"></span>
+            <span>Ready</span>
+          </span>
+        </div>
+        <div class="clone-meta-grid">
+          <span>${escapeHtml(String(assets))} assets</span>
+          <span>·</span>
+          <span>${escapeHtml(sizeStr)}</span>
+          <span>·</span>
+          <span>${escapeHtml(techLabel)}</span>
+        </div>
+      `;
+      card.addEventListener('click', () => openJob({ ...item, status: 'completed' }));
+      el.libraryGrid.appendChild(card);
+    });
+  }
+}
+
+async function deleteJob(jobId) {
+  if (!jobId) return;
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Delete failed');
+    toast('Clone deleted from disk');
+    if (state.activeJobId === jobId) {
+      state.activeJobId = null;
+      state.activeJob = null;
+      switchView('capture');
+    }
+    await loadHistory();
+  } catch (err) {
+    toast(err.message || 'Could not delete clone', true);
+  }
+}
+
+async function purgeTempStorage() {
+  el.btnPurgeTemp.disabled = true;
+  try {
+    const res = await fetch('/api/storage/purge-temp', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Purge failed');
+    toast(`Purged ${data.removedCount || 0} temp folder(s), freed ${formatBytesToMB(data.freedBytes || 0)}`);
+    await loadHistory();
+  } catch (err) {
+    toast(err.message || 'Could not purge temp folders', true);
+    el.btnPurgeTemp.disabled = false;
+  }
+}
+
+async function postJobAction(endpoint, successMessage) {
+  if (!state.activeJobId) return;
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(state.activeJobId)}/${endpoint}`, {
+      method: 'POST'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Action ${endpoint} failed`);
+    toast(successMessage);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function init() {
+  el.btnToggleSidebar.addEventListener('click', () => {
+    const collapsed = el.appShell.classList.toggle('is-sidebar-collapsed');
+    el.btnToggleSidebar.setAttribute('aria-expanded', String(!collapsed));
+  });
+
+  el.btnBrandHome.addEventListener('click', () => switchView('capture'));
+  el.btnBackCapture.addEventListener('click', () => switchView('capture'));
+
+  el.btnSidebarNew.addEventListener('click', () => {
+    switchView('capture');
+    el.urlInput.focus();
+  });
+
+  el.sidebarActiveJob.addEventListener('click', () => {
+    if (state.runningJobId) {
+      switchView('generating');
+    }
+  });
+
+  el.captureForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    startClone();
+  });
+
+  el.urlInput.addEventListener('input', () => {
+    el.btnClearUrl.classList.toggle('hidden', !el.urlInput.value);
+  });
+
+  el.btnClearUrl.addEventListener('click', () => {
+    el.urlInput.value = '';
+    el.btnClearUrl.classList.add('hidden');
+    el.urlInput.focus();
+  });
+
+  el.presetPills.forEach((pill) => {
+    pill.addEventListener('click', () => selectPreset(pill.dataset.preset, true));
+  });
+
+  el.sampleChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      el.urlInput.value = chip.dataset.url;
+      el.btnClearUrl.classList.remove('hidden');
+      if (chip.dataset.preset) selectPreset(chip.dataset.preset, true);
+      el.urlInput.focus();
+    });
+  });
+
+  el.btnAdvancedToggle.addEventListener('click', toggleAdvancedPanel);
+  el.optHeadful.addEventListener('change', updateAdvancedSummary);
+  el.optManualTrigger.addEventListener('change', updateAdvancedSummary);
+  el.optSnapshotDom.addEventListener('change', updateAdvancedSummary);
+  el.pacingBtns.forEach((btn) => {
+    btn.addEventListener('click', () => selectPacing(btn.dataset.pacing, true));
+  });
+
+  el.librarySearch.addEventListener('input', renderHistory);
+  el.btnRefreshHistory.addEventListener('click', loadHistory);
+  el.btnPurgeTemp.addEventListener('click', purgeTempStorage);
+
+  el.btnManualStart.addEventListener('click', triggerManualCapture);
+  el.btnCancelJob.addEventListener('click', () => cancelJobById(state.activeJobId, el.btnCancelJob));
+  el.btnCancelBlocking.addEventListener('click', () => cancelJobById(state.blockingJobId, el.btnCancelBlocking));
+
+  el.btnReclone.addEventListener('click', () => {
+    const targetUrl = state.activeJob?.url || state.activeJob?.targetUrl;
+    if (targetUrl) {
+      startClone(targetUrl);
+    }
+  });
+  el.btnDeleteComplete.addEventListener('click', () => deleteJob(state.activeJobId));
+
+  el.actFolder.addEventListener('click', () => postJobAction('open-folder', 'Opened clone folder'));
+  el.actEditor.addEventListener('click', () => postJobAction('open-editor', 'Launched VS Code'));
+
+  el.btnCopyLogs.addEventListener('click', () => copyText(el.terminalLog.innerText, 'Copied terminal logs'));
+  el.btnCopyCompLogs.addEventListener('click', () => copyText(el.compTerminalLog.innerText, 'Copied capture logs'));
+  el.btnModalCopyLogs.addEventListener('click', () => copyText(el.compTerminalLog.innerText, 'Copied capture logs'));
+  el.btnClearLogs.addEventListener('click', clearLogs);
+
+  el.btnToggleAllColors.addEventListener('click', () => {
+    state.showAllColors = !state.showAllColors;
+    renderColorSwatches();
+  });
+
+  const handleCopySkill = () => {
+    if (!state.skillMarkdown) {
+      toast('SKILL.md is not loaded yet', true);
+      return;
+    }
+    copyText(state.skillMarkdown, 'Copied! Paste into Claude Code / Antigravity / Cursor');
+  };
+
+  el.btnCopySkill.addEventListener('click', handleCopySkill);
+  el.modalCopySkill.addEventListener('click', handleCopySkill);
+
+  el.btnReviewSkill.addEventListener('click', openSkillModal);
+  el.btnCloseSkillModal.addEventListener('click', closeSkillModal);
+  el.btnSkillViewFormatted.addEventListener('click', () => setSkillModalMode('formatted'));
+  el.btnSkillViewRaw.addEventListener('click', () => setSkillModalMode('raw'));
+  el.skillModal.addEventListener('click', (e) => {
+    if (e.target === el.skillModal) closeSkillModal();
+  });
+
+  el.btnOpenLogsModal.addEventListener('click', openLogsModal);
+  el.btnCloseLogsModal.addEventListener('click', closeLogsModal);
+  el.logsModal.addEventListener('click', (e) => {
+    if (e.target === el.logsModal) closeLogsModal();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeSkillModal();
+      closeLogsModal();
+      return;
+    }
+    if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    e.preventDefault();
+    el.librarySearch.focus();
+  });
+
+  updateAdvancedSummary();
+  loadHistory();
+
+  // Reconnect if a capture job is currently running when page loads
+  fetch('/api/queue')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data?.activeJob) {
+        el.urlInput.value = data.activeJob.targetUrl || '';
+        el.btnClearUrl.classList.toggle('hidden', !el.urlInput.value);
+        openJob(data.activeJob);
+      }
+    })
+    .catch(() => {});
+}
+
+init();

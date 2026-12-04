@@ -1,0 +1,22 @@
+{
+  "name": "copyit",
+  "version": "1.0.0",
+  "description": "Zero-budget local pixel-exact website cloner with WebGL, Three.js, GSAP, and media capture",
+  "type": "module",
+  "main": "src/server/index.js",
+  "scripts": {
+    "start": "node src/server/index.js",
+    "dev": "node --watch src/server/index.js",
+    "install:browsers": "npx playwright install chromium"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "cheerio": "^1.0.0",
+    "express": "^4.21.1",
+    "playwright": "^1.49.0",
+    "postcss": "^8.4.49"
+  }
+}

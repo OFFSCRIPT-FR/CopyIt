@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CopyIt — Web Workstation</title>
+  <link rel="icon" type="image/png" href="./logo.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Ambient Dark Mesh Glow Behind Liquid Glass Panels -->
+  <div class="ambient-mesh" aria-hidden="true">
+    <div class="mesh-orb mesh-orb-indigo"></div>
+    <div class="mesh-orb mesh-orb-cyan"></div>
+    <div class="mesh-orb mesh-orb-slate"></div>
+  </div>
+
+  <div class="app-shell" id="app-shell">
+    <!-- Top Workstation Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="btn-icon-only" id="btn-toggle-sidebar" title="Toggle Sidebar" aria-label="Toggle Sidebar" aria-expanded="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+          </svg>
+        </button>
+
+        <button type="button" class="brand-btn" id="btn-brand-home" title="Return to Capture View">
+          <span class="brand-mark" aria-hidden="true">
+            <img src="./logo.png" alt="CopyIt Logo" width="24" height="24" />
+          </span>
+          <span class="brand-name">CopyIt</span>
+          <span class="brand-badge">WORKSTATION</span>
+        </button>
+
+        <nav class="view-breadcrumb" aria-label="Workspace Navigation">
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span class="breadcrumb-current" id="breadcrumb-label">New Capture</span>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <div class="storage-pill" id="storage-pill" title="Total local clone storage used">
+          <span class="storage-dot" aria-hidden="true"></span>
+          <span class="tabular-nums" id="storage-total">0.0 MB</span>
+          <span class="storage-label">stored</span>
+        </div>
+
+        <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-back-capture">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span>New Capture</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Workstation Body: Persistent Sidebar + Animated View Stage -->
+    <div class="workstation-body">
+      <!-- Persistent Sidebar -->
+      <aside class="sidebar" id="sidebar" aria-label="Clone Library Sidebar">
+        <div class="sidebar-top">
+          <button type="button" class="sidebar-new-btn" id="btn-sidebar-new">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"></path>
+            </svg>
+            <span>New Capture</span>
+          </button>
+
+          <!-- Active Generating Job Shortcut -->
+          <button type="button" class="sidebar-active-job hidden" id="sidebar-active-job">
+            <span class="active-job-pulse" aria-hidden="true"></span>
+            <span class="active-job-info">
+              <strong id="sidebar-active-domain">Capturing...</strong>
+              <small id="sidebar-active-status">In progress</small>
+            </span>
+          </button>
+        </div>
+
+        <div class="sidebar-section-header">
+          <span class="sidebar-heading">Saved Clones</span>
+          <div class="sidebar-header-actions">
+            <span class="count-badge tabular-nums" id="sidebar-count">0</span>
+            <button type="button" class="btn-icon-xs" id="btn-refresh-history" title="Refresh library" aria-label="Refresh library">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="sidebar-search-wrap">
+          <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="library-search" class="sidebar-search-input" placeholder="Filter clones..." />
+        </div>
+
+        <div class="sidebar-list" id="sidebar-list"></div>
+
+        <div class="sidebar-empty hidden" id="sidebar-empty">
+          <p id="sidebar-empty-text">No saved clones yet</p>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-storage-row">
+            <span>Disk Usage</span>
+            <span class="tabular-nums" id="sidebar-storage-label">0.0 MB</span>
+          </div>
+          <div class="sidebar-storage-track">
+            <div class="sidebar-storage-fill" id="sidebar-storage-fill" style="width: 0%;"></div>
+          </div>
+          <div class="sidebar-storage-actions">
+            <span class="tabular-nums" id="sidebar-temp-label">0.0 MB temp</span>
+            <button type="button" class="btn-purge-inline" id="btn-purge-temp" disabled>Purge Temp</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Stage with 3-State Animated View Transitions -->
+      <main class="stage" id="main-stage" data-view="capture">
+        <!-- VIEW 1: INITIAL CAPTURE SETUP -->
+        <section class="view view-capture" id="view-capture" aria-label="Capture Setup">
+          <div class="capture-hero">
+            <div class="hero-copy">
+              <h1 class="hero-title">Capture any site into a local build &amp; AI skill.</h1>
+              <p class="hero-subtitle">Mirror static assets, scaffold a Next.js workspace, and extract design tokens, typography, and motion stack into a portable <code>SKILL.md</code>.</p>
+            </div>
+
+            <form class="capture-card" id="capture-form" novalidate>
+              <div class="url-bar-row">
+                <div class="url-input-wrap">
+                  <span class="url-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <line x1="2" y1="12" x2="22" y2="12"></line>
+                      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                    </svg>
+                  </span>
+                  <input type="url" id="url-input" class="url-input" placeholder="https://example.com" autocomplete="url" spellcheck="false" required />
+                  <button type="button" class="url-clear-btn hidden" id="btn-clear-url" aria-label="Clear URL">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="18" y1="6" x2="6" y2="18"></line>
+                      <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                  </button>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-capture" id="btn-start-clone">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                  </svg>
+                  <span>Start Capture</span>
+                </button>
+              </div>
+
+              <!-- Presets & Sample URLs Row -->
+              <div class="capture-meta-row">
+                <div class="preset-group" role="radiogroup" aria-label="Capture Preset">
+                  <span class="meta-label">Preset</span>
+                  <div class="preset-pills">
+                    <button type="button" class="preset-pill is-active" data-preset="standard" role="radio" aria-checked="true">
+                      Standard / Static
+                    </button>
+                    <button type="button" class="preset-pill" data-preset="nextjs-spa" role="radio" aria-checked="false">
+                      Next.js / React SPA
+                    </button>
+                    <button type="button" class="preset-pill" data-preset="webgl-3d" role="radio" aria-checked="false">
+                      Heavy 3D WebGL
+                    </button>
+                  </div>
+                </div>
+
+                <div class="sample-group">
+                  <span class="meta-label">Samples</span>
+                  <div class="sample-chips">
+                    <button type="button" class="sample-chip" data-url="https://stripe.com" data-preset="standard">stripe.com</button>
+                    <button type="button" class="sample-chip" data-url="https://linear.app" data-preset="nextjs-spa">linear.app</button>
+                    <button type="button" class="sample-chip" data-url="https://bruno-simon.com" data-preset="webgl-3d">bruno-simon.com</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Collapsible Advanced Capture Options -->
+              <div class="advanced-section">
+                <button type="button" class="advanced-toggle" id="btn-advanced-toggle" aria-expanded="false" aria-controls="advanced-panel">
+                  <span class="advanced-toggle-left">
+                    <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="9 18 15 12 9 6"></polyline>
+                    </svg>
+                    <span>Advanced Capture Controls</span>
+                  </span>
+                  <span class="advanced-summary" id="advanced-summary">Headless · Auto · 450ms</span>
+                </button>
+
+                <div class="advanced-panel" id="advanced-panel" hidden>
+                  <div class="advanced-grid">
+                    <label class="toggle-card">
+                      <div class="toggle-info">
+                        <span class="toggle-title">Visible Browser (Headful)</span>
+                        <span class="toggle-desc">Open Chromium maximized to solve gates or watch 3D rendering</span>
+                      </div>
+                      <input type="checkbox" id="opt-headful" class="switch-input" />
+                      <span class="switch-track" aria-hidden="true"></span>
+                    </label>
+
+                    <label class="toggle-card is-disabled" id="manual-trigger-card">
+                      <div class="toggle-info">
+                        <span class="toggle-title">Pause for Manual Trigger</span>
+                        <span class="toggle-desc">Hold before sweeping so you can log in or dismiss gates</span>
+                      </div>
+                      <input type="checkbox" id="opt-manual-trigger" class="switch-input" disabled />
+                      <span class="switch-track" aria-hidden="true"></span>
+                    </label>
+
+                    <label class="toggle-card">
+                      <div class="toggle-info">
+                        <span class="toggle-title">Snapshot Scrolled DOM</span>
+                        <span class="toggle-desc">Prefer post-scroll hydrated DOM (recommended for CSR SPAs)</span>
+                      </div>
+                      <input type="checkbox" id="opt-snapshot-dom" class="switch-input" />
+                      <span class="switch-track" aria-hidden="true"></span>
+                    </label>
+
+                    <div class="pacing-card">
+                      <div class="toggle-info">
+                        <span class="toggle-title">Scroll Step Pacing</span>
+                        <span class="toggle-desc">Delay between scroll increments</span>
+                      </div>
+                      <div class="segmented-control" role="radiogroup" aria-label="Scroll Step Pacing">
+                        <button type="button" class="seg-btn" data-pacing="250" role="radio" aria-checked="false">250ms</button>
+                        <button type="button" class="seg-btn is-active" data-pacing="450" role="radio" aria-checked="true">450ms</button>
+                        <button type="button" class="seg-btn" data-pacing="850" role="radio" aria-checked="false">850ms</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <!-- Recent Clones Overview Cards -->
+          <section class="library-section" aria-label="Recent Clones">
+            <div class="library-header">
+              <div class="library-title-group">
+                <h2 class="section-heading">Recent Captures</h2>
+                <span class="count-badge tabular-nums" id="library-count">0</span>
+              </div>
+            </div>
+            <div class="library-grid" id="library-grid"></div>
+            <div class="library-empty hidden" id="library-empty">
+              <div class="empty-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                  <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                </svg>
+              </div>
+              <p class="empty-title" id="library-empty-title">No saved clones yet</p>
+              <p class="empty-desc" id="library-empty-desc">Paste a URL above or pick a sample site to start your first capture.</p>
+            </div>
+          </section>
+        </section>
+
+        <!-- VIEW 2: GENERATING ANIMATION SCREEN WITH LIVE LOGS -->
+        <section class="view view-generating" id="view-generating" aria-label="Generating Clone" aria-hidden="true">
+          <div class="generating-hero">
+            <div class="gen-visual" aria-hidden="true">
+              <div class="gen-ring gen-ring-outer"></div>
+              <div class="gen-ring gen-ring-inner"></div>
+              <div class="gen-core">
+                <img src="./logo.png" alt="CopyIt Logo" width="26" height="26" />
+              </div>
+            </div>
+
+            <div class="gen-info">
+              <div class="gen-status-row">
+                <span class="status-pill" id="gen-status-pill" data-state="running">
+                  <span class="status-dot" aria-hidden="true"></span>
+                  <span id="gen-status-text">Capturing</span>
+                </span>
+                <span class="workspace-job-id tabular-nums" id="gen-job-id">job_—</span>
+                <span class="elapsed-timer tabular-nums" id="gen-elapsed">00:00</span>
+
+                <div class="gen-actions-right">
+                  <button type="button" class="btn btn-danger-ghost btn-xs hidden" id="btn-cancel-blocking">Cancel Blocking Job</button>
+                  <button type="button" class="btn btn-danger-ghost btn-xs hidden" id="btn-cancel-job">Cancel Capture</button>
+                </div>
+              </div>
+              <h2 class="gen-title" id="gen-target-url">https://example.com</h2>
+              <p class="gen-phase-label" id="gen-phase-label">Initializing browser session &amp; intercepting network assets...</p>
+
+              <!-- 4-Step Pipeline Indicator -->
+              <div class="pipeline-steps" id="pipeline-steps">
+                <div class="pipe-step is-active" data-step="1">
+                  <span class="pipe-dot"></span>
+                  <span>Connecting</span>
+                </div>
+                <div class="pipe-step" data-step="2">
+                  <span class="pipe-dot"></span>
+                  <span>Intercepting Assets</span>
+                </div>
+                <div class="pipe-step" data-step="3">
+                  <span class="pipe-dot"></span>
+                  <span>Scrolling &amp; Sweeping</span>
+                </div>
+                <div class="pipe-step" data-step="4">
+                  <span class="pipe-dot"></span>
+                  <span>Building Archive &amp; SKILL.md</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="progress-track" id="gen-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="progress-fill" id="gen-progress-fill"></div>
+          </div>
+
+          <!-- Manual Trigger Banner -->
+          <div class="manual-trigger-banner hidden" id="manual-trigger-banner" role="alert">
+            <div class="trigger-banner-copy">
+              <span class="trigger-badge">PAUSED</span>
+              <div>
+                <strong>Waiting for manual trigger</strong>
+                <p>Interact with the visible Chromium window (sign in, dismiss CAPTCHA/modals, or let 3D scenes warm up), then start capture.</p>
+              </div>
+            </div>
+            <button type="button" class="btn btn-amber" id="btn-manual-start">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <span>Start Capture Now</span>
+            </button>
+          </div>
+
+          <!-- Live Telemetry Strip -->
+          <div class="telemetry-strip">
+            <div class="telemetry-card">
+              <span class="telemetry-label">Discovered Assets</span>
+              <span class="telemetry-value tabular-nums" id="gen-tel-assets">0</span>
+            </div>
+            <div class="telemetry-card">
+              <span class="telemetry-label">Captured Payload</span>
+              <span class="telemetry-value tabular-nums" id="gen-tel-size">0.00 MB</span>
+            </div>
+            <div class="telemetry-card">
+              <span class="telemetry-label">Capture Preset</span>
+              <span class="telemetry-value" id="gen-tel-preset">Standard / Static</span>
+            </div>
+            <div class="telemetry-card">
+              <span class="telemetry-label">Pipeline Target</span>
+              <span class="telemetry-value telemetry-mono">Static + Next.js + SKILL.md</span>
+            </div>
+          </div>
+
+          <!-- Live Terminal Log Stream -->
+          <div class="panel terminal-panel">
+            <div class="panel-header">
+              <div class="terminal-title-wrap">
+                <span class="terminal-indicator is-live" id="terminal-indicator" aria-hidden="true"></span>
+                <h3 class="panel-title">Live Capture Logs</h3>
+              </div>
+              <div class="terminal-controls">
+                <button type="button" class="btn-micro" id="btn-copy-logs" title="Copy logs">Copy</button>
+                <button type="button" class="btn-micro" id="btn-clear-logs" title="Clear terminal">Clear</button>
+              </div>
+            </div>
+            <div class="terminal-body terminal-body-tall" id="terminal-log" role="log" aria-live="polite">
+              <div class="log-line log-info">
+                <span class="log-time">--:--:--</span>
+                <span class="log-tag">SYS</span>
+                <span class="log-msg">Waiting for capture stream...</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: FINAL DOWNLOAD & INSPECTOR SCREEN -->
+        <section class="view view-complete" id="view-complete" aria-label="Final Download and Inspector" aria-hidden="true">
+          <div class="workspace-header">
+            <div class="workspace-target">
+              <span class="status-pill" id="comp-status-pill" data-state="completed">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span id="comp-status-text">Completed</span>
+              </span>
+              <h2 class="workspace-url" id="comp-target-url">https://example.com</h2>
+              <span class="workspace-job-id tabular-nums" id="comp-job-id">job_—</span>
+            </div>
+
+            <div class="workspace-header-actions">
+              <span class="elapsed-timer tabular-nums" id="comp-elapsed">00:00</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-reclone">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                <span>Re-Clone</span>
+              </button>
+              <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-delete-complete">
+                Delete
+              </button>
+            </div>
+          </div>
+
+          <div class="download-hero-card">
+            <div class="download-hero-left">
+              <div class="download-check-badge" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              </div>
+              <div>
+                <h3 class="download-hero-title" id="comp-title">Clone Bundle Ready</h3>
+                <p class="download-hero-desc">Includes <code>1-exact-static/</code>, <code>2-nextjs-app/</code>, <code>SKILL.md</code>, and <code>AGENT_INSTRUCTIONS.md</code>.</p>
+                <div class="download-hero-stats tabular-nums">
+                  <span><strong id="comp-assets">0</strong> assets</span>
+                  <span>·</span>
+                  <span><strong id="comp-size">0.00 MB</strong></span>
+                  <span>·</span>
+                  <span id="comp-zip-size">0.00 MB zip</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="download-hero-actions">
+              <a class="btn btn-primary btn-download-main" id="act-download" href="#">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>Download .zip</span>
+              </a>
+
+              <a class="btn btn-secondary" id="act-preview" href="#" target="_blank" rel="noopener noreferrer">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <line x1="10" y1="14" x2="21" y2="3"></line>
+                </svg>
+                <span>Open Live Preview</span>
+              </a>
+
+              <button type="button" class="btn btn-ghost" id="act-folder">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span>Open Folder</span>
+              </button>
+
+              <button type="button" class="btn btn-ghost" id="act-editor">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="16 18 22 12 16 6"></polyline>
+                  <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+                <span>Open in VS Code</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="inspector-stack">
+            <!-- Website-as-a-Skill Showcase -->
+            <div class="panel skill-panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">Website-as-a-Skill</h3>
+                  <span class="panel-subtitle">Curated design tokens, typography specimens &amp; portable AI prompt</span>
+                </div>
+                <div class="skill-header-actions">
+                  <button type="button" class="btn btn-glass-accent btn-sm" id="btn-review-skill">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                      <polyline points="14 2 14 8 20 8"></polyline>
+                      <line x1="16" y1="13" x2="8" y2="13"></line>
+                      <line x1="16" y1="17" x2="8" y2="17"></line>
+                    </svg>
+                    <span>Review SKILL.md</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-skill">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span>Copy Skill Prompt</span>
+                  </button>
+                  <a class="btn btn-ghost btn-sm" id="btn-download-skill" href="#">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span>Download SKILL.md</span>
+                  </a>
+                </div>
+              </div>
+
+              <div class="skill-block">
+                <div class="skill-block-head">
+                  <span class="skill-block-label">Detected Runtime Stack</span>
+                </div>
+                <div class="tech-pills" id="skill-tech-stack">
+                  <span class="skill-placeholder">Scanning runtime libraries...</span>
+                </div>
+              </div>
+
+              <div class="skill-block">
+                <div class="skill-block-head">
+                  <span class="skill-block-label">Brand Color Palette <small class="hint-inline">(click swatch to copy)</small></span>
+                  <button type="button" class="btn-link-toggle hidden" id="btn-toggle-all-colors">Show all colors</button>
+                </div>
+                <div class="swatch-cards-grid" id="skill-colors">
+                  <span class="skill-placeholder">Extracting computed palette...</span>
+                </div>
+              </div>
+
+              <div class="skill-block">
+                <div class="skill-block-head">
+                  <span class="skill-block-label">Typography Specimens</span>
+                  <span class="skill-count-note tabular-nums" id="skill-fonts-note"></span>
+                </div>
+                <div class="font-cards-grid" id="skill-fonts">
+                  <span class="skill-placeholder">Inspecting font-face rules...</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Compact Logs Status Bar -->
+            <div class="logs-status-bar" id="comp-logs-bar">
+              <div class="logs-status-left">
+                <span class="logs-status-badge" id="comp-log-badge">DONE</span>
+                <span class="logs-status-summary" id="comp-log-latest">Bundle ready for download and local preview.</span>
+                <span class="logs-count-pill tabular-nums" id="comp-log-count">0 entries</span>
+              </div>
+              <div class="logs-status-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-comp-logs">Copy Logs</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-open-logs-modal">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="4 17 10 11 4 5"></polyline>
+                    <line x1="12" y1="19" x2="20" y2="19"></line>
+                  </svg>
+                  <span>View Run Logs</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Subtle Footer Notice -->
+    <footer class="app-footer">
+      <p>CopyIt Web Workstation — Intended strictly for educational study, design-system analysis, and local prototyping. Respect copyright, trademarks, and original creators; do not republish cloned sites as your own.</p>
+    </footer>
+  </div>
+
+  <!-- Full SKILL.md Review Modal -->
+  <div class="glass-modal-backdrop hidden" id="skill-modal" role="dialog" aria-modal="true" aria-labelledby="skill-modal-title" aria-hidden="true">
+    <div class="glass-modal glass-modal-skill">
+      <div class="glass-modal-header">
+        <div class="glass-modal-title-wrap">
+          <span class="modal-badge-pill">SKILL.md</span>
+          <div>
+            <h3 class="glass-modal-title" id="skill-modal-title">Website Design &amp; Motion Skill</h3>
+            <span class="glass-modal-sub" id="skill-modal-domain">Design DNA &amp; engineering guidelines</span>
+          </div>
+        </div>
+        <div class="glass-modal-actions">
+          <div class="modal-mode-switch" role="tablist" aria-label="Skill View Mode">
+            <button type="button" class="mode-tab-btn is-active" id="btn-skill-view-formatted" role="tab" aria-selected="true">Formatted</button>
+            <button type="button" class="mode-tab-btn" id="btn-skill-view-raw" role="tab" aria-selected="false">Raw Markdown</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="modal-copy-skill">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span>Copy Skill Prompt</span>
+          </button>
+          <a class="btn btn-secondary btn-sm" id="modal-download-skill" href="#">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Download SKILL.md</span>
+          </a>
+          <button type="button" class="btn-icon-close" id="btn-close-skill-modal" aria-label="Close SKILL.md reviewer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="glass-modal-body">
+        <article class="skill-markdown-doc" id="skill-modal-rendered"></article>
+        <pre class="skill-raw-modal hidden" id="skill-raw-preview">Loading SKILL.md...</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Expandable Terminal Drawer / Modal for Capture Run Logs -->
+  <div class="glass-modal-backdrop glass-drawer-backdrop hidden" id="logs-modal" role="dialog" aria-modal="true" aria-labelledby="logs-modal-title" aria-hidden="true">
+    <div class="glass-modal glass-drawer-logs">
+      <div class="glass-modal-header">
+        <div class="glass-modal-title-wrap">
+          <span class="modal-badge-pill modal-badge-cyan">LOGS</span>
+          <div>
+            <h3 class="glass-modal-title" id="logs-modal-title">Capture Run Logs</h3>
+            <span class="glass-modal-sub tabular-nums" id="logs-modal-count">0 log entries</span>
+          </div>
+        </div>
+        <div class="glass-modal-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-modal-copy-logs">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span>Copy Logs</span>
+          </button>
+          <button type="button" class="btn-icon-close" id="btn-close-logs-modal" aria-label="Close Capture Run Logs">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="glass-modal-body glass-modal-body-terminal">
+        <div class="terminal-body terminal-body-modal" id="comp-terminal-log" role="log">
+          <div class="log-line log-done">
+            <span class="log-time">--:--:--</span>
+            <span class="log-tag">DONE</span>
+            <span class="log-msg">Bundle ready for download.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="./app.js" type="module"></script>
+</body>
+</html>
