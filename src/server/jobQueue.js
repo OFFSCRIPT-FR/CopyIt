@@ -68,6 +68,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
 
   const historyFile = dataDir ? path.join(dataDir, 'history.json') : null;
   const clonesRoot = dataDir ? path.join(dataDir, 'clones') : tempRoot;
+  const persistentProfileDir = dataDir ? path.join(dataDir, 'browser-profile') : null;
   if (dataDir) {
     try {
       fs.mkdirSync(clonesRoot, { recursive: true });
@@ -255,7 +256,10 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
       const captureResult = await captureFn({
         targetUrl: job.targetUrl,
         siteDir: job.siteDir,
-        options: job.options,
+        options: {
+          ...job.options,
+          persistentProfileDir: job.options?.headful || job.options?.usePersistentProfile ? persistentProfileDir : null
+        },
         signal: job.abortController.signal,
         onStatus: (status, msg) => {
           if (job.status !== 'cancelled') setStatus(job, status, msg);
@@ -265,6 +269,9 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
           job.assetCount = assetCount;
           job.totalBytes = totalBytes;
           emit(job, 'progress', { assetCount, totalBytes });
+        },
+        onRegisterFocusBrowser: (fn) => {
+          job.focusBrowserFn = fn;
         },
         waitForManualTrigger: () =>
           new Promise((resolve, reject) => {
@@ -363,6 +370,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
     } finally {
       job.manualTriggerResolver = null;
       job.manualTriggerRejecter = null;
+      job.focusBrowserFn = null;
       activeJobId = null;
       setImmediate(processNext);
     }
@@ -414,6 +422,15 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
     queue.push(id);
     setImmediate(processNext);
     return snapshot(job);
+  }
+
+  async function focusJobBrowser(jobId) {
+    const job = jobs.get(jobId);
+    if (!job || typeof job.focusBrowserFn !== 'function') {
+      return false;
+    }
+    await job.focusBrowserFn().catch(() => {});
+    return true;
   }
 
   function cancelJob(jobId, reason = 'Job cancelled by user.') {
@@ -655,6 +672,71 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
     return null;
   }
 
+  async function saveSkillMarkdown(jobId, content) {
+    const job = jobs.get(jobId);
+    const rec = historyRecords.get(jobId);
+    if (!job && !rec) {
+      return { ok: false, statusCode: 404, error: 'Clone not found.' };
+    }
+
+    const baseDir = job?.outputDir || rec?.outputDir || job?.jobDir;
+    const siteDir = job?.siteDir || rec?.siteDir || (baseDir ? path.join(baseDir, '1-exact-static') : null);
+    const nextDir = job?.nextDir || rec?.nextDir || (baseDir ? path.join(baseDir, '2-nextjs-app') : null);
+    const skillPath = job?.skillPath || rec?.skillPath || (baseDir ? path.join(baseDir, 'SKILL.md') : null);
+    const zipPath = job?.zipPath || rec?.zipPath || (baseDir ? path.join(baseDir, 'clone.zip') : null);
+    const instructionsPath = baseDir ? path.join(baseDir, 'AGENT_INSTRUCTIONS.md') : null;
+
+    if (!skillPath) {
+      return { ok: false, statusCode: 400, error: 'Skill file path is not available for this clone.' };
+    }
+
+    await fsp.mkdir(path.dirname(skillPath), { recursive: true });
+    await fsp.writeFile(skillPath, content, 'utf8');
+
+    if (nextDir && fs.existsSync(nextDir)) {
+      await fsp.writeFile(path.join(nextDir, 'SKILL.md'), content, 'utf8');
+    }
+
+    if (job) job.skillPath = skillPath;
+    if (rec) rec.skillPath = skillPath;
+
+    let zipBytes = job?.zipSize || rec?.zipBytes || 0;
+    if (siteDir && fs.existsSync(siteDir) && zipPath) {
+      try {
+        const rebuilt = await buildZipArchive({
+          siteDir,
+          nextDir: nextDir && fs.existsSync(nextDir) ? nextDir : null,
+          instructionsPath: instructionsPath && fs.existsSync(instructionsPath) ? instructionsPath : null,
+          skillPath,
+          zipPath
+        });
+        zipBytes = rebuilt.zipSize;
+      } catch {
+        // Keep existing zip if rebuild fails
+      }
+    }
+
+    const diskBytes = baseDir ? await getDirectoryBytes(baseDir) : (job?.diskBytes || rec?.diskBytes || 0);
+    if (job) {
+      job.zipSize = zipBytes;
+      job.diskBytes = diskBytes;
+    }
+    if (rec) {
+      rec.zipBytes = zipBytes;
+      rec.diskBytes = diskBytes;
+      rec.skillUpdatedAt = Date.now();
+    }
+    await saveHistory();
+
+    return {
+      ok: true,
+      skillPath,
+      zipBytes,
+      diskBytes,
+      savedAt: Date.now()
+    };
+  }
+
   async function deleteJob(jobId) {
     const job = jobs.get(jobId);
     const rec = historyRecords.get(jobId);
@@ -704,8 +786,10 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
     listNextComponents,
     getJobSnapshot: (id) => (jobs.get(id) ? snapshot(jobs.get(id)) : null),
     readSkillMarkdown,
+    saveSkillMarkdown,
     getJob: (id) => jobs.get(id),
     triggerManualStart,
+    focusJobBrowser,
     subscribe
   };
 }

@@ -3,138 +3,245 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CopyIt — Web Workstation</title>
+  <title>CopyIt — Web Attribution &amp; Design-System Studio</title>
   <link rel="icon" type="image/png" href="./logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Ambient Dark Mesh Glow Behind Liquid Glass Panels -->
-  <div class="ambient-mesh" aria-hidden="true">
-    <div class="mesh-orb mesh-orb-indigo"></div>
-    <div class="mesh-orb mesh-orb-cyan"></div>
-    <div class="mesh-orb mesh-orb-slate"></div>
-  </div>
-
   <div class="app-shell" id="app-shell">
-    <!-- Top Workstation Bar -->
-    <header class="topbar">
-      <div class="topbar-left">
-        <button type="button" class="btn-icon-only" id="btn-toggle-sidebar" title="Toggle Sidebar" aria-label="Toggle Sidebar" aria-expanded="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-            <line x1="9" y1="3" x2="9" y2="21"></line>
-          </svg>
-        </button>
-
-        <button type="button" class="brand-btn" id="btn-brand-home" title="Return to Capture View">
+    <!-- Unified Dub-Style Left Navigation Sidebar (256px) -->
+    <aside class="sidebar" id="sidebar" aria-label="Workspace Navigation">
+      <div class="sidebar-workspace-head">
+        <button type="button" class="brand-btn" id="btn-brand-home" title="CopyIt Workspace Home">
           <span class="brand-mark" aria-hidden="true">
-            <img src="./logo.png" alt="CopyIt Logo" width="24" height="24" />
+            <img src="./logo.png" alt="CopyIt Logo" width="18" height="18" />
           </span>
           <span class="brand-name">CopyIt</span>
-          <span class="brand-badge">WORKSTATION</span>
+          <span class="brand-badge">STUDIO</span>
         </button>
-
-        <nav class="view-breadcrumb" aria-label="Workspace Navigation">
-          <span class="breadcrumb-sep" aria-hidden="true">/</span>
-          <span class="breadcrumb-current" id="breadcrumb-label">New Capture</span>
-        </nav>
       </div>
 
-      <div class="topbar-right">
-        <div class="storage-pill" id="storage-pill" title="Total local clone storage used">
-          <span class="storage-dot" aria-hidden="true"></span>
-          <span class="tabular-nums" id="storage-total">0.0 MB</span>
-          <span class="storage-label">stored</span>
-        </div>
+      <nav class="sidebar-nav" aria-label="Workspace Views">
+        <button type="button" class="sidebar-nav-btn is-active" id="rail-capture" data-rail-target="capture">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+          <span>Capture Studio</span>
+        </button>
 
-        <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-back-capture">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button type="button" class="sidebar-nav-btn" id="rail-inspector" data-rail-target="complete">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+          <span>Clone Inspector</span>
+        </button>
+
+        <button type="button" class="sidebar-nav-btn" id="rail-studio" data-rail-target="studio">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+          <span>Skill Studio</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-top">
+        <button type="button" class="sidebar-new-btn" id="btn-sidebar-new">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14"></path>
           </svg>
           <span>New Capture</span>
         </button>
-      </div>
-    </header>
 
-    <!-- Workstation Body: Persistent Sidebar + Animated View Stage -->
-    <div class="workstation-body">
-      <!-- Persistent Sidebar -->
-      <aside class="sidebar" id="sidebar" aria-label="Clone Library Sidebar">
-        <div class="sidebar-top">
-          <button type="button" class="sidebar-new-btn" id="btn-sidebar-new">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <!-- Active Generating Job Shortcut -->
+        <button type="button" class="sidebar-active-job hidden" id="sidebar-active-job">
+          <span class="active-job-pulse" aria-hidden="true"></span>
+          <span class="active-job-info">
+            <strong id="sidebar-active-domain">Capturing...</strong>
+            <small id="sidebar-active-status">In progress</small>
+          </span>
+        </button>
+      </div>
+
+      <div class="sidebar-section-header">
+        <span class="sidebar-heading">Saved Clones</span>
+        <div class="sidebar-header-actions">
+          <span class="count-badge tabular-nums" id="sidebar-count">0</span>
+          <button type="button" class="btn-icon-xs" id="btn-refresh-history" title="Refresh library" aria-label="Refresh library">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-search-wrap">
+        <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="search" id="library-search" class="sidebar-search-input" placeholder="Filter clones..." />
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      </div>
+
+      <div class="sidebar-list" id="sidebar-list"></div>
+
+      <div class="sidebar-empty hidden" id="sidebar-empty">
+        <p id="sidebar-empty-text">No saved clones yet</p>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-storage-row">
+          <span>Local Storage</span>
+          <span class="tabular-nums" id="sidebar-storage-label">0.0 MB</span>
+        </div>
+        <div class="sidebar-storage-track">
+          <div class="sidebar-storage-fill" id="sidebar-storage-fill" style="width: 0%;"></div>
+        </div>
+        <div class="sidebar-storage-actions">
+          <span class="tabular-nums" id="sidebar-temp-label">0.0 MB temp</span>
+          <button type="button" class="btn-purge-inline" id="btn-purge-temp" disabled>Purge Temp</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Inset White Surface Canvas -->
+    <div class="main-canvas">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="btn-icon-only" id="btn-toggle-sidebar" title="Toggle Sidebar" aria-label="Toggle Sidebar" aria-expanded="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+
+          <nav class="view-breadcrumb" aria-label="Workspace Navigation">
+            <span class="breadcrumb-root">Workspace</span>
+            <span class="breadcrumb-sep" aria-hidden="true">/</span>
+            <span class="breadcrumb-current" id="breadcrumb-label">Overview</span>
+          </nav>
+        </div>
+
+        <div class="topbar-right">
+          <div class="topbar-view-switch hidden" id="topbar-view-switch" role="tablist" aria-label="Clone Workspace View">
+            <button type="button" class="topbar-switch-btn is-active" id="btn-nav-inspector" role="tab" aria-selected="true">Inspector</button>
+            <button type="button" class="topbar-switch-btn" id="btn-nav-studio" role="tab" aria-selected="false">Skill Studio</button>
+          </div>
+
+          <div class="storage-pill" id="storage-pill" title="Total local clone storage used">
+            <span class="storage-dot" aria-hidden="true"></span>
+            <span class="tabular-nums" id="storage-total">0.0 MB</span>
+            <span class="storage-label">stored</span>
+          </div>
+
+          <button type="button" class="btn-icon-only" id="btn-theme-toggle" title="Toggle Dark / Light Mode" aria-label="Toggle Dark or Light Mode">
+            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <svg class="icon-sun hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+          </button>
+
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-back-capture">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14"></path>
             </svg>
             <span>New Capture</span>
           </button>
-
-          <!-- Active Generating Job Shortcut -->
-          <button type="button" class="sidebar-active-job hidden" id="sidebar-active-job">
-            <span class="active-job-pulse" aria-hidden="true"></span>
-            <span class="active-job-info">
-              <strong id="sidebar-active-domain">Capturing...</strong>
-              <small id="sidebar-active-status">In progress</small>
-            </span>
-          </button>
         </div>
+      </header>
 
-        <div class="sidebar-section-header">
-          <span class="sidebar-heading">Saved Clones</span>
-          <div class="sidebar-header-actions">
-            <span class="count-badge tabular-nums" id="sidebar-count">0</span>
-            <button type="button" class="btn-icon-xs" id="btn-refresh-history" title="Refresh library" aria-label="Refresh library">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div class="sidebar-search-wrap">
-          <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <input type="search" id="library-search" class="sidebar-search-input" placeholder="Filter clones..." />
-        </div>
-
-        <div class="sidebar-list" id="sidebar-list"></div>
-
-        <div class="sidebar-empty hidden" id="sidebar-empty">
-          <p id="sidebar-empty-text">No saved clones yet</p>
-        </div>
-
-        <div class="sidebar-footer">
-          <div class="sidebar-storage-row">
-            <span>Disk Usage</span>
-            <span class="tabular-nums" id="sidebar-storage-label">0.0 MB</span>
-          </div>
-          <div class="sidebar-storage-track">
-            <div class="sidebar-storage-fill" id="sidebar-storage-fill" style="width: 0%;"></div>
-          </div>
-          <div class="sidebar-storage-actions">
-            <span class="tabular-nums" id="sidebar-temp-label">0.0 MB temp</span>
-            <button type="button" class="btn-purge-inline" id="btn-purge-temp" disabled>Purge Temp</button>
-          </div>
-        </div>
-      </aside>
-
-      <!-- Main Stage with 3-State Animated View Transitions -->
+      <!-- Main Stage with 4 Animated Views -->
       <main class="stage" id="main-stage" data-view="capture">
-        <!-- VIEW 1: INITIAL CAPTURE SETUP -->
+        <!-- VIEW 1: OVERVIEW & CAPTURE SETUP -->
         <section class="view view-capture" id="view-capture" aria-label="Capture Setup">
           <div class="capture-hero">
             <div class="hero-copy">
+              <div class="hero-eyebrow-row">
+                <span class="hero-eyebrow">Local Site Mirror &amp; Architecture Extractor</span>
+              </div>
               <h1 class="hero-title">Capture any site into a local build &amp; AI skill.</h1>
-              <p class="hero-subtitle">Mirror static assets, scaffold a Next.js workspace, and extract design tokens, typography, and motion stack into a portable <code>SKILL.md</code>.</p>
+              <p class="hero-subtitle">Mirror static assets, scaffold a Next.js workspace, and extract design tokens, typography, and motion mechanics into an editable <code>SKILL.md</code>.</p>
+            </div>
+
+            <!-- Overview KPI Metrics Row -->
+            <div class="kpi-row" aria-label="Workspace Metrics">
+              <div class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">Saved Clones</span>
+                  <span class="kpi-icon" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                    </svg>
+                  </span>
+                </div>
+                <div class="kpi-value-row">
+                  <span class="kpi-value tabular-nums" id="kpi-clone-count">0</span>
+                  <span class="kpi-badge">Ready</span>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">Total Captured Assets</span>
+                  <span class="kpi-icon" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                      <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                      <polyline points="21 15 16 10 5 21"></polyline>
+                    </svg>
+                  </span>
+                </div>
+                <div class="kpi-value-row">
+                  <span class="kpi-value tabular-nums" id="kpi-total-assets">0</span>
+                  <span class="kpi-badge">Images · Fonts · JS</span>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">Local Archive Footprint</span>
+                  <span class="kpi-icon" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                      <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                    </svg>
+                  </span>
+                </div>
+                <div class="kpi-value-row">
+                  <span class="kpi-value tabular-nums" id="kpi-disk-usage">0.0 MB</span>
+                  <span class="kpi-badge">100% Offline</span>
+                </div>
+              </div>
             </div>
 
             <form class="capture-card" id="capture-form" novalidate>
               <div class="url-bar-row">
                 <div class="url-input-wrap">
                   <span class="url-icon" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="2" y1="12" x2="22" y2="12"></line>
                       <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
@@ -150,7 +257,7 @@
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-capture" id="btn-start-clone">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
                   </svg>
                   <span>Start Capture</span>
@@ -170,6 +277,9 @@
                     </button>
                     <button type="button" class="preset-pill" data-preset="webgl-3d" role="radio" aria-checked="false">
                       Heavy 3D WebGL
+                    </button>
+                    <button type="button" class="preset-pill" data-preset="auth-dashboard" role="radio" aria-checked="false" title="Opens visible Chromium with persistent cookies and pauses so you can log in before capturing">
+                      Dashboard / Logged-In
                     </button>
                   </div>
                 </div>
@@ -201,7 +311,7 @@
                     <label class="toggle-card">
                       <div class="toggle-info">
                         <span class="toggle-title">Visible Browser (Headful)</span>
-                        <span class="toggle-desc">Open Chromium maximized to solve gates or watch 3D rendering</span>
+                        <span class="toggle-desc">Open Chromium maximized with saved session cookies</span>
                       </div>
                       <input type="checkbox" id="opt-headful" class="switch-input" />
                       <span class="switch-track" aria-hidden="true"></span>
@@ -272,7 +382,7 @@
               <div class="gen-ring gen-ring-outer"></div>
               <div class="gen-ring gen-ring-inner"></div>
               <div class="gen-core">
-                <img src="./logo.png" alt="CopyIt Logo" width="26" height="26" />
+                <img src="./logo.png" alt="CopyIt Logo" width="24" height="24" />
               </div>
             </div>
 
@@ -325,15 +435,20 @@
               <span class="trigger-badge">PAUSED</span>
               <div>
                 <strong>Waiting for manual trigger</strong>
-                <p>Interact with the visible Chromium window (sign in, dismiss CAPTCHA/modals, or let 3D scenes warm up), then start capture.</p>
+                <p>Sign in inside the visible Chromium window and navigate to your target page, then click Start Capture Now.</p>
               </div>
             </div>
-            <button type="button" class="btn btn-amber" id="btn-manual-start">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="5 3 19 12 5 21 5 3"></polygon>
-              </svg>
-              <span>Start Capture Now</span>
-            </button>
+            <div class="trigger-banner-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-focus-browser">
+                <span>Bring Browser to Front</span>
+              </button>
+              <button type="button" class="btn btn-amber" id="btn-manual-start">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span>Start Capture Now</span>
+              </button>
+            </div>
           </div>
 
           <!-- Live Telemetry Strip -->
@@ -444,14 +559,14 @@
                 <span>Open Live Preview</span>
               </a>
 
-              <button type="button" class="btn btn-ghost" id="act-folder">
+              <button type="button" class="btn btn-secondary" id="act-folder">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                 </svg>
                 <span>Open Folder</span>
               </button>
 
-              <button type="button" class="btn btn-ghost" id="act-editor">
+              <button type="button" class="btn btn-secondary" id="act-editor">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="16 18 22 12 16 6"></polyline>
                   <polyline points="8 6 2 12 8 18"></polyline>
@@ -467,17 +582,17 @@
               <div class="panel-header">
                 <div>
                   <h3 class="panel-title">Website-as-a-Skill</h3>
-                  <span class="panel-subtitle">Curated design tokens, typography specimens &amp; portable AI prompt</span>
+                  <span class="panel-subtitle">Curated design tokens, typography specimens &amp; portable AI blueprint</span>
                 </div>
                 <div class="skill-header-actions">
-                  <button type="button" class="btn btn-glass-accent btn-sm" id="btn-review-skill">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-review-skill">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                       <polyline points="14 2 14 8 20 8"></polyline>
                       <line x1="16" y1="13" x2="8" y2="13"></line>
                       <line x1="16" y1="17" x2="8" y2="17"></line>
                     </svg>
-                    <span>Review SKILL.md</span>
+                    <span>Open Skill Studio</span>
                   </button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-skill">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -547,58 +662,115 @@
             </div>
           </div>
         </section>
+
+        <!-- VIEW 4: FULL-SCREEN SKILL STUDIO -->
+        <section class="view view-studio" id="view-studio" aria-label="Skill Studio" aria-hidden="true">
+          <div class="studio-shell">
+            <header class="studio-toolbar">
+              <div class="studio-toolbar-left">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-studio-back">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="19" y1="12" x2="5" y2="12"></line>
+                    <polyline points="12 19 5 12 12 5"></polyline>
+                  </svg>
+                  <span>Back to Inspector</span>
+                </button>
+                <div class="studio-title-block">
+                  <div class="studio-title-row">
+                    <span class="modal-badge-pill">SKILL.md</span>
+                    <h2 class="studio-title" id="studio-title">Skill Studio</h2>
+                    <span class="studio-dirty-badge hidden" id="studio-dirty-badge">Unsaved edits</span>
+                  </div>
+                  <span class="studio-subtitle" id="studio-domain">Design DNA &amp; architectural blueprint</span>
+                </div>
+              </div>
+
+              <div class="studio-toolbar-center">
+                <div class="modal-mode-switch studio-mode-switch" role="tablist" aria-label="Skill Studio Mode">
+                  <button type="button" class="mode-tab-btn is-active" id="btn-studio-mode-blueprint" data-studio-mode="blueprint" role="tab" aria-selected="true">Rendered Blueprint</button>
+                  <button type="button" class="mode-tab-btn" id="btn-studio-mode-editor" data-studio-mode="editor" role="tab" aria-selected="false">Raw Markdown</button>
+                  <button type="button" class="mode-tab-btn" id="btn-studio-mode-split" data-studio-mode="split" role="tab" aria-selected="false">Split View</button>
+                </div>
+              </div>
+
+              <div class="studio-toolbar-right">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-studio-reset" disabled>
+                  <span>Reset</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-studio-copy">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  <span>Copy Full Prompt</span>
+                </button>
+                <a class="btn btn-ghost btn-sm" id="btn-studio-download" href="#">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                  </svg>
+                  <span>Download SKILL.md</span>
+                </a>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-studio-save" disabled>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                    <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                    <polyline points="7 3 7 8 15 8"></polyline>
+                  </svg>
+                  <span id="btn-studio-save-label">Save Changes</span>
+                </button>
+                <button type="button" class="btn-icon-only" id="btn-studio-fullscreen" title="Expand Skill Studio Full Screen" aria-label="Toggle Full Screen Skill Studio" aria-pressed="false">
+                  <svg class="icon-expand" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <polyline points="9 21 3 21 3 15"></polyline>
+                    <line x1="21" y1="3" x2="14" y2="10"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                  </svg>
+                  <svg class="icon-compress hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="4 14 10 14 10 20"></polyline>
+                    <polyline points="20 10 14 10 14 4"></polyline>
+                    <line x1="14" y1="10" x2="21" y2="3"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                  </svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="studio-workspace" id="studio-workspace" data-mode="blueprint">
+              <div class="studio-pane studio-pane-editor">
+                <div class="studio-pane-head">
+                  <span class="studio-pane-label">SKILL.md — Raw Markdown Editor</span>
+                  <span class="studio-pane-meta tabular-nums" id="studio-editor-stats">0 lines · 0 chars</span>
+                </div>
+                <textarea
+                  id="studio-editor"
+                  class="studio-editor-textarea"
+                  spellcheck="false"
+                  aria-label="SKILL.md Markdown Editor"
+                  placeholder="Loading SKILL.md..."
+                ></textarea>
+              </div>
+
+              <div class="studio-pane studio-pane-preview">
+                <div class="studio-pane-head">
+                  <span class="studio-pane-label">Rendered Architectural Blueprint</span>
+                  <span class="studio-pane-meta">Live Preview</span>
+                </div>
+                <div class="studio-preview-scroll">
+                  <div class="studio-visual-strip" id="studio-visual-strip"></div>
+                  <article class="skill-markdown-doc studio-markdown-doc" id="studio-rendered"></article>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
-    </div>
 
-    <!-- Subtle Footer Notice -->
-    <footer class="app-footer">
-      <p>CopyIt Web Workstation — Intended strictly for educational study, design-system analysis, and local prototyping. Respect copyright, trademarks, and original creators; do not republish cloned sites as your own.</p>
-    </footer>
-  </div>
-
-  <!-- Full SKILL.md Review Modal -->
-  <div class="glass-modal-backdrop hidden" id="skill-modal" role="dialog" aria-modal="true" aria-labelledby="skill-modal-title" aria-hidden="true">
-    <div class="glass-modal glass-modal-skill">
-      <div class="glass-modal-header">
-        <div class="glass-modal-title-wrap">
-          <span class="modal-badge-pill">SKILL.md</span>
-          <div>
-            <h3 class="glass-modal-title" id="skill-modal-title">Website Design &amp; Motion Skill</h3>
-            <span class="glass-modal-sub" id="skill-modal-domain">Design DNA &amp; engineering guidelines</span>
-          </div>
-        </div>
-        <div class="glass-modal-actions">
-          <div class="modal-mode-switch" role="tablist" aria-label="Skill View Mode">
-            <button type="button" class="mode-tab-btn is-active" id="btn-skill-view-formatted" role="tab" aria-selected="true">Formatted</button>
-            <button type="button" class="mode-tab-btn" id="btn-skill-view-raw" role="tab" aria-selected="false">Raw Markdown</button>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="modal-copy-skill">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-            </svg>
-            <span>Copy Skill Prompt</span>
-          </button>
-          <a class="btn btn-secondary btn-sm" id="modal-download-skill" href="#">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
-            <span>Download SKILL.md</span>
-          </a>
-          <button type="button" class="btn-icon-close" id="btn-close-skill-modal" aria-label="Close SKILL.md reviewer">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
-      </div>
-      <div class="glass-modal-body">
-        <article class="skill-markdown-doc" id="skill-modal-rendered"></article>
-        <pre class="skill-raw-modal hidden" id="skill-raw-preview">Loading SKILL.md...</pre>
-      </div>
+      <!-- Subtle Footer Notice -->
+      <footer class="app-footer">
+        <p>CopyIt Web Studio — Intended strictly for educational study, design-system analysis, and local prototyping. Respect original creators and trademarks.</p>
+      </footer>
     </div>
   </div>
 
@@ -607,7 +779,7 @@
     <div class="glass-modal glass-drawer-logs">
       <div class="glass-modal-header">
         <div class="glass-modal-title-wrap">
-          <span class="modal-badge-pill modal-badge-cyan">LOGS</span>
+          <span class="modal-badge-pill">LOGS</span>
           <div>
             <h3 class="glass-modal-title" id="logs-modal-title">Capture Run Logs</h3>
             <span class="glass-modal-sub tabular-nums" id="logs-modal-count">0 log entries</span>

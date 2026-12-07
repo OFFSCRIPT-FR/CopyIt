@@ -19,13 +19,21 @@ const PRESET_CONFIG = {
     manualTrigger: true,
     snapshotDom: false,
     scrollDelayMs: 850
+  },
+  'auth-dashboard': {
+    label: 'Dashboard / Logged-In',
+    headful: true,
+    manualTrigger: true,
+    snapshotDom: true,
+    scrollDelayMs: 450
   }
 };
 
 const VIEW_TITLES = {
   capture: 'New Capture',
   generating: 'Generating Clone',
-  complete: 'Final Download & Inspector'
+  complete: 'Final Download & Inspector',
+  studio: 'Skill Studio'
 };
 
 const STATUS_STAGE_MAP = {
@@ -59,10 +67,15 @@ const state = {
   assetCount: 0,
   totalBytes: 0,
   skillMarkdown: '',
+  skillMarkdownOriginal: '',
+  skillDirty: false,
+  skillSaving: false,
   allColors: [],
   curatedColors: [],
   showAllColors: false,
-  skillModalView: 'formatted',
+  studioMode: 'blueprint',
+  studioFullscreen: false,
+  theme: 'light',
   logs: [],
   history: []
 };
@@ -72,9 +85,19 @@ const el = {
   stage: document.getElementById('main-stage'),
   breadcrumbLabel: document.getElementById('breadcrumb-label'),
   btnToggleSidebar: document.getElementById('btn-toggle-sidebar'),
+  btnThemeToggle: document.getElementById('btn-theme-toggle'),
   btnBrandHome: document.getElementById('btn-brand-home'),
   btnBackCapture: document.getElementById('btn-back-capture'),
   storageTotal: document.getElementById('storage-total'),
+  topbarViewSwitch: document.getElementById('topbar-view-switch'),
+  btnNavInspector: document.getElementById('btn-nav-inspector'),
+  btnNavStudio: document.getElementById('btn-nav-studio'),
+  railCapture: document.getElementById('rail-capture'),
+  railInspector: document.getElementById('rail-inspector'),
+  railStudio: document.getElementById('rail-studio'),
+  kpiCloneCount: document.getElementById('kpi-clone-count'),
+  kpiTotalAssets: document.getElementById('kpi-total-assets'),
+  kpiDiskUsage: document.getElementById('kpi-disk-usage'),
 
   // Sidebar
   btnSidebarNew: document.getElementById('btn-sidebar-new'),
@@ -128,6 +151,7 @@ const el = {
   genProgressTrack: document.getElementById('gen-progress-track'),
   genProgressFill: document.getElementById('gen-progress-fill'),
   manualTriggerBanner: document.getElementById('manual-trigger-banner'),
+  btnFocusBrowser: document.getElementById('btn-focus-browser'),
   btnManualStart: document.getElementById('btn-manual-start'),
   genTelAssets: document.getElementById('gen-tel-assets'),
   genTelSize: document.getElementById('gen-tel-size'),
@@ -169,15 +193,24 @@ const el = {
   btnCopyCompLogs: document.getElementById('btn-copy-comp-logs'),
   btnOpenLogsModal: document.getElementById('btn-open-logs-modal'),
 
-  skillModal: document.getElementById('skill-modal'),
-  skillModalDomain: document.getElementById('skill-modal-domain'),
-  skillModalRendered: document.getElementById('skill-modal-rendered'),
-  skillRawPreview: document.getElementById('skill-raw-preview'),
-  btnSkillViewFormatted: document.getElementById('btn-skill-view-formatted'),
-  btnSkillViewRaw: document.getElementById('btn-skill-view-raw'),
-  modalCopySkill: document.getElementById('modal-copy-skill'),
-  modalDownloadSkill: document.getElementById('modal-download-skill'),
-  btnCloseSkillModal: document.getElementById('btn-close-skill-modal'),
+  // View 4: Skill Studio
+  viewStudio: document.getElementById('view-studio'),
+  btnStudioBack: document.getElementById('btn-studio-back'),
+  studioTitle: document.getElementById('studio-title'),
+  studioDomain: document.getElementById('studio-domain'),
+  studioDirtyBadge: document.getElementById('studio-dirty-badge'),
+  studioModeBtns: document.querySelectorAll('[data-studio-mode]'),
+  btnStudioReset: document.getElementById('btn-studio-reset'),
+  btnStudioCopy: document.getElementById('btn-studio-copy'),
+  btnStudioDownload: document.getElementById('btn-studio-download'),
+  btnStudioSave: document.getElementById('btn-studio-save'),
+  btnStudioSaveLabel: document.getElementById('btn-studio-save-label'),
+  btnStudioFullscreen: document.getElementById('btn-studio-fullscreen'),
+  studioWorkspace: document.getElementById('studio-workspace'),
+  studioEditor: document.getElementById('studio-editor'),
+  studioEditorStats: document.getElementById('studio-editor-stats'),
+  studioVisualStrip: document.getElementById('studio-visual-strip'),
+  studioRendered: document.getElementById('studio-rendered'),
 
   logsModal: document.getElementById('logs-modal'),
   logsModalCount: document.getElementById('logs-modal-count'),
@@ -254,17 +287,88 @@ async function copyText(text, successMsg) {
   }
 }
 
+function applyTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  state.theme = next;
+  document.documentElement.setAttribute('data-theme', next);
+  try {
+    localStorage.setItem('copyit-theme', next);
+  } catch {}
+  if (el.btnThemeToggle) {
+    const moon = el.btnThemeToggle.querySelector('.icon-moon');
+    const sun = el.btnThemeToggle.querySelector('.icon-sun');
+    if (moon) moon.classList.toggle('hidden', next === 'dark');
+    if (sun) sun.classList.toggle('hidden', next !== 'dark');
+    el.btnThemeToggle.setAttribute('aria-label', next === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode');
+  }
+}
+
+function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem('copyit-theme');
+  } catch {}
+  if (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    saved = 'dark';
+  }
+  applyTheme(saved || 'light');
+}
+
+function setStudioFullscreen(active) {
+  state.studioFullscreen = Boolean(active);
+  el.appShell.classList.toggle('is-studio-fullscreen', state.studioFullscreen);
+  if (el.btnStudioFullscreen) {
+    el.btnStudioFullscreen.setAttribute('aria-pressed', String(state.studioFullscreen));
+    const expandIcon = el.btnStudioFullscreen.querySelector('.icon-expand');
+    const compressIcon = el.btnStudioFullscreen.querySelector('.icon-compress');
+    if (expandIcon) expandIcon.classList.toggle('hidden', state.studioFullscreen);
+    if (compressIcon) compressIcon.classList.toggle('hidden', !state.studioFullscreen);
+  }
+}
+
+function loadCloneFontsStylesheet(jobId) {
+  let link = document.getElementById('copyit-clone-fonts');
+  if (!jobId) {
+    if (link) link.remove();
+    return;
+  }
+  if (!link) {
+    link = document.createElement('link');
+    link.id = 'copyit-clone-fonts';
+    link.rel = 'stylesheet';
+    document.head.appendChild(link);
+  }
+  const href = `/api/jobs/${encodeURIComponent(jobId)}/fonts.css`;
+  if (link.getAttribute('href') !== href) {
+    link.setAttribute('href', href);
+  }
+}
+
 function switchView(targetView) {
-  closeSkillModal();
   closeLogsModal();
+  if (targetView !== 'studio' && state.studioFullscreen) {
+    setStudioFullscreen(false);
+  }
   state.view = targetView;
   el.stage.setAttribute('data-view', targetView);
   el.breadcrumbLabel.textContent = VIEW_TITLES[targetView] || 'Workstation';
   el.btnBackCapture.classList.toggle('hidden', targetView === 'capture');
 
+  const showCloneSwitch = (targetView === 'complete' || targetView === 'studio') && Boolean(state.activeJobId);
+  el.topbarViewSwitch.classList.toggle('hidden', !showCloneSwitch);
+  el.btnNavInspector.classList.toggle('is-active', targetView === 'complete');
+  el.btnNavInspector.setAttribute('aria-selected', String(targetView === 'complete'));
+  el.btnNavStudio.classList.toggle('is-active', targetView === 'studio');
+  el.btnNavStudio.setAttribute('aria-selected', String(targetView === 'studio'));
+
   document.getElementById('view-capture').setAttribute('aria-hidden', String(targetView !== 'capture'));
   document.getElementById('view-generating').setAttribute('aria-hidden', String(targetView !== 'generating'));
   document.getElementById('view-complete').setAttribute('aria-hidden', String(targetView !== 'complete'));
+  el.viewStudio.setAttribute('aria-hidden', String(targetView !== 'studio'));
+
+  if (el.railCapture) el.railCapture.classList.toggle('is-active', targetView === 'capture' || targetView === 'generating');
+  if (el.railInspector) el.railInspector.classList.toggle('is-active', targetView === 'complete');
+  if (el.railStudio) el.railStudio.classList.toggle('is-active', targetView === 'studio');
 
   if (targetView === 'capture') {
     loadHistory();
@@ -699,34 +803,92 @@ function formatInlineMarkdown(escapedLine) {
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 }
 
-function renderFormattedSkillMarkdown(rawMd) {
+function highlightCodeBlock(code, lang = '') {
+  const escaped = escapeHtml(code);
+  const l = String(lang || '').toLowerCase();
+
+  if (l === 'css' || l === 'scss') {
+    return escaped
+      .replace(/(\/\*[\s\S]*?\*\/)/g, '<span class="tok-comm">$1</span>')
+      .replace(/(@[a-z-]+(?:\s+[^{\n]+)?)/gi, '<span class="tok-kw">$1</span>')
+      .replace(/(--[a-z0-9-_]+)/gi, '<span class="tok-key">$1</span>')
+      .replace(/(#[0-9a-fA-F]{3,8}\b)/g, '<span class="tok-num">$1</span>')
+      .replace(/\b(\d+(?:\.\d+)?(?:px|rem|em|%|ms|s|deg|vh|vw|fr)?)\b/g, '<span class="tok-num">$1</span>');
+  }
+
+  if (l === 'js' || l === 'jsx' || l === 'ts' || l === 'tsx' || l === 'javascript' || l === 'typescript') {
+    return escaped
+      .replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g, '<span class="tok-comm">$1</span>')
+      .replace(/(&#39;[^&#]*&#39;|&quot;[^&]*&quot;|`[^`]*`)/g, '<span class="tok-str">$1</span>')
+      .replace(/\b(import|export|default|from|const|let|var|function|return|if|else|for|of|in|async|await|new|type|interface|useEffect|useRef)\b/g, '<span class="tok-kw">$1</span>')
+      .replace(/(&lt;\/?)([A-Za-z][A-Za-z0-9._-]*)/g, '$1<span class="tok-tag">$2</span>');
+  }
+
+  return escaped;
+}
+
+function renderMarkdownTable(tableLines) {
+  if (tableLines.length < 2) return '';
+  const parseRow = (line) =>
+    line
+      .trim()
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((cell) => formatInlineMarkdown(escapeHtml(cell.trim())));
+
+  const headers = parseRow(tableLines[0]);
+  const bodyRows = tableLines.slice(2).map(parseRow);
+  const thead = `<thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead>`;
+  const tbody = `<tbody>${bodyRows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  return `<table>${thead}${tbody}</table>`;
+}
+
+function renderStudioMarkdown(rawMd) {
   if (!rawMd) {
-    el.skillModalRendered.innerHTML = '<p class="skill-placeholder">Loading SKILL.md...</p>';
+    el.studioRendered.innerHTML = '<p class="skill-placeholder">Loading SKILL.md...</p>';
     return;
   }
 
   const lines = String(rawMd).replace(/\r\n/g, '\n').split('\n');
   const out = [];
   let inCode = false;
+  let codeLang = '';
   let codeLines = [];
-  let inList = false;
+  let listTag = null;
+  let tableBuffer = [];
 
   const closeList = () => {
-    if (inList) {
-      out.push('</ul>');
-      inList = false;
+    if (listTag) {
+      out.push(`</${listTag}>`);
+      listTag = null;
+    }
+  };
+
+  const flushTable = () => {
+    if (tableBuffer.length > 0) {
+      out.push(renderMarkdownTable(tableBuffer));
+      tableBuffer = [];
     }
   };
 
   for (const rawLine of lines) {
-    if (rawLine.trim().startsWith('```')) {
+    const trimmed = rawLine.trim();
+
+    if (trimmed.startsWith('```')) {
       closeList();
+      flushTable();
       if (!inCode) {
         inCode = true;
+        codeLang = trimmed.slice(3).trim();
         codeLines = [];
       } else {
-        out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+        const badge = codeLang ? `<span class="studio-code-lang">${escapeHtml(codeLang)}</span>` : '';
+        out.push(
+          `<div class="studio-code-block-wrap">${badge}<pre><code>${highlightCodeBlock(codeLines.join('\n'), codeLang)}</code></pre></div>`
+        );
         inCode = false;
+        codeLang = '';
       }
       continue;
     }
@@ -736,13 +898,22 @@ function renderFormattedSkillMarkdown(rawMd) {
       continue;
     }
 
-    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      closeList();
+      tableBuffer.push(trimmed);
+      continue;
+    }
+    flushTable();
+
     if (!trimmed) {
       closeList();
       continue;
     }
 
-    if (trimmed.startsWith('### ')) {
+    if (trimmed === '---' || trimmed === '***') {
+      closeList();
+      out.push('<hr />');
+    } else if (trimmed.startsWith('### ')) {
       closeList();
       out.push(`<h3>${formatInlineMarkdown(escapeHtml(trimmed.slice(4)))}</h3>`);
     } else if (trimmed.startsWith('## ')) {
@@ -755,11 +926,19 @@ function renderFormattedSkillMarkdown(rawMd) {
       closeList();
       out.push(`<blockquote>${formatInlineMarkdown(escapeHtml(trimmed.slice(2)))}</blockquote>`);
     } else if (/^[-*]\s+/.test(trimmed)) {
-      if (!inList) {
+      if (listTag !== 'ul') {
+        closeList();
         out.push('<ul>');
-        inList = true;
+        listTag = 'ul';
       }
       out.push(`<li>${formatInlineMarkdown(escapeHtml(trimmed.replace(/^[-*]\s+/, '')))}</li>`);
+    } else if (/^\d+\.\s+/.test(trimmed)) {
+      if (listTag !== 'ol') {
+        closeList();
+        out.push('<ol>');
+        listTag = 'ol';
+      }
+      out.push(`<li>${formatInlineMarkdown(escapeHtml(trimmed.replace(/^\d+\.\s+/, '')))}</li>`);
     } else {
       closeList();
       out.push(`<p>${formatInlineMarkdown(escapeHtml(trimmed))}</p>`);
@@ -767,32 +946,143 @@ function renderFormattedSkillMarkdown(rawMd) {
   }
 
   closeList();
+  flushTable();
   if (inCode && codeLines.length) {
-    out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+    out.push(`<div class="studio-code-block-wrap"><pre><code>${highlightCodeBlock(codeLines.join('\n'), codeLang)}</code></pre></div>`);
   }
 
-  el.skillModalRendered.innerHTML = out.join('');
+  el.studioRendered.innerHTML = out.join('');
 }
 
-function setSkillModalMode(mode) {
-  state.skillModalView = mode;
-  const isRaw = mode === 'raw';
-  el.btnSkillViewFormatted.classList.toggle('is-active', !isRaw);
-  el.btnSkillViewFormatted.setAttribute('aria-selected', String(!isRaw));
-  el.btnSkillViewRaw.classList.toggle('is-active', isRaw);
-  el.btnSkillViewRaw.setAttribute('aria-selected', String(isRaw));
-  el.skillModalRendered.classList.toggle('hidden', isRaw);
-  el.skillRawPreview.classList.toggle('hidden', !isRaw);
+function renderStudioVisualStrip(rawMd = '', detail = {}) {
+  const tokens = detail?.designTokens || state.activeJob?.designTokens || {};
+  const mdColors = (String(rawMd || '').match(/#[0-9a-fA-F]{3,6}\b/g) || []);
+  const combinedColors = Array.from(new Set([...(Array.isArray(tokens.colors) ? tokens.colors : []), ...mdColors])).slice(0, 16);
+  const rawFonts = Array.isArray(tokens.fonts) ? tokens.fonts : [];
+  const specimens = curateFontSpecimens(rawFonts).slice(0, 6);
+
+  if (combinedColors.length === 0 && specimens.length === 0) {
+    el.studioVisualStrip.classList.add('hidden');
+    el.studioVisualStrip.innerHTML = '';
+    return;
+  }
+
+  el.studioVisualStrip.classList.remove('hidden');
+  const swatchHtml = combinedColors.length
+    ? `<div class="studio-visual-row">
+        <span class="studio-visual-label">Extracted Palette (click to copy)</span>
+        <div class="studio-swatch-strip">
+          ${combinedColors
+            .map(
+              (hex) => `<button type="button" class="studio-swatch-chip" data-copy-color="${escapeHtml(hex)}" title="Copy ${escapeHtml(hex)}">
+                <span class="studio-swatch-dot" style="background:${escapeHtml(hex)}"></span>
+                <span>${escapeHtml(hex)}</span>
+              </button>`
+            )
+            .join('')}
+        </div>
+      </div>`
+    : '';
+
+  const fontHtml = specimens.length
+    ? `<div class="studio-visual-row">
+        <span class="studio-visual-label">Typography Specimens</span>
+        <div class="studio-font-strip">
+          ${specimens
+            .map(
+              (f) => `<div class="studio-font-pill" style="font-family: '${escapeHtml(f.name)}', var(--font-sans)">
+                <strong>Aa</strong>
+                <span>${escapeHtml(f.name)}</span>
+                <small style="color:var(--text-muted)">(${escapeHtml(f.role)})</small>
+              </div>`
+            )
+            .join('')}
+        </div>
+      </div>`
+    : '';
+
+  el.studioVisualStrip.innerHTML = swatchHtml + fontHtml;
+  el.studioVisualStrip.querySelectorAll('[data-copy-color]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const hex = btn.getAttribute('data-copy-color');
+      copyText(hex, `Copied ${hex}`);
+    });
+  });
 }
 
-function openSkillModal() {
-  el.skillModal.classList.remove('hidden');
-  el.skillModal.setAttribute('aria-hidden', 'false');
+function updateStudioEditorStats(text = '') {
+  const str = String(text || '');
+  const lines = str ? str.split('\n').length : 0;
+  el.studioEditorStats.textContent = `${lines.toLocaleString()} lines · ${str.length.toLocaleString()} chars`;
 }
 
-function closeSkillModal() {
-  el.skillModal.classList.add('hidden');
-  el.skillModal.setAttribute('aria-hidden', 'true');
+function updateStudioDirtyState() {
+  const dirty = state.skillMarkdown !== state.skillMarkdownOriginal;
+  state.skillDirty = dirty;
+  el.studioDirtyBadge.classList.toggle('hidden', !dirty);
+  el.btnStudioSave.disabled = !dirty || state.skillSaving || !state.activeJobId;
+  el.btnStudioReset.disabled = !dirty || state.skillSaving;
+}
+
+function setStudioMode(mode) {
+  const valid = ['blueprint', 'editor', 'split'].includes(mode) ? mode : 'blueprint';
+  state.studioMode = valid;
+  el.studioWorkspace.setAttribute('data-mode', valid);
+  el.studioModeBtns.forEach((btn) => {
+    const active = btn.dataset.studioMode === valid;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+}
+
+function openSkillStudio(mode = null) {
+  if (!state.activeJobId) {
+    toast('Select or capture a clone first', true);
+    return;
+  }
+  if (mode) setStudioMode(mode);
+  switchView('studio');
+}
+
+async function saveStudioSkill() {
+  if (!state.activeJobId || state.skillSaving) return;
+  state.skillSaving = true;
+  el.btnStudioSave.disabled = true;
+  el.btnStudioSaveLabel.textContent = 'Saving...';
+
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(state.activeJobId)}/skill`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: state.skillMarkdown })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to save SKILL.md');
+    }
+    state.skillMarkdownOriginal = state.skillMarkdown;
+    if (data.zipBytes && el.compZipSize) {
+      el.compZipSize.textContent = `${formatBytesToMB(data.zipBytes)} zip`;
+    }
+    updateStudioDirtyState();
+    toast('Saved SKILL.md to disk & updated clone.zip');
+  } catch (err) {
+    toast(err.message || 'Could not save SKILL.md', true);
+  } finally {
+    state.skillSaving = false;
+    el.btnStudioSaveLabel.textContent = 'Save Changes';
+    updateStudioDirtyState();
+  }
+}
+
+function resetStudioSkill() {
+  state.skillMarkdown = state.skillMarkdownOriginal;
+  el.studioEditor.value = state.skillMarkdown;
+  updateStudioEditorStats(state.skillMarkdown);
+  renderStudioMarkdown(state.skillMarkdown);
+  renderStudioVisualStrip(state.skillMarkdown);
+  updateStudioDirtyState();
+  toast('Reset SKILL.md to last saved version');
 }
 
 function openLogsModal() {
@@ -808,6 +1098,8 @@ function closeLogsModal() {
 
 function resetSkillInspector() {
   state.skillMarkdown = '';
+  state.skillMarkdownOriginal = '';
+  state.skillDirty = false;
   state.allColors = [];
   state.curatedColors = [];
   state.showAllColors = false;
@@ -816,19 +1108,28 @@ function resetSkillInspector() {
   el.skillColors.innerHTML = '<span class="skill-placeholder">Extracting computed palette...</span>';
   el.skillFonts.innerHTML = '<span class="skill-placeholder">Inspecting font-face rules...</span>';
   el.skillFontsNote.textContent = '';
-  el.skillRawPreview.textContent = 'Loading SKILL.md...';
-  el.skillModalRendered.innerHTML = '<p class="skill-placeholder">Loading SKILL.md...</p>';
+  el.studioEditor.value = '';
+  updateStudioEditorStats('');
+  updateStudioDirtyState();
+  el.studioVisualStrip.classList.add('hidden');
+  el.studioRendered.innerHTML = '<p class="skill-placeholder">Loading SKILL.md...</p>';
 }
 
 function renderSkillData(detail = {}, markdown = '') {
   if (markdown) {
     state.skillMarkdown = markdown;
-    el.skillRawPreview.textContent = markdown;
-    renderFormattedSkillMarkdown(markdown);
+    state.skillMarkdownOriginal = markdown;
+    el.studioEditor.value = markdown;
+    updateStudioEditorStats(markdown);
+    renderStudioMarkdown(markdown);
+    renderStudioVisualStrip(markdown, detail);
+    updateStudioDirtyState();
   }
 
   const targetUrl = detail.url || detail.targetUrl || state.activeJob?.url || '';
-  el.skillModalDomain.textContent = targetUrl ? extractDomain(targetUrl) : 'Design DNA & engineering guidelines';
+  const domainText = targetUrl ? extractDomain(targetUrl) : 'Design DNA & architectural blueprint';
+  el.studioDomain.textContent = domainText;
+  el.studioTitle.textContent = detail.title ? `${detail.title} — Skill Studio` : 'Skill Studio';
 
   const tokens = detail.designTokens || {};
   let stack = Array.isArray(detail.detectedTech) ? detail.detectedTech : [];
@@ -861,10 +1162,10 @@ function renderSkillData(detail = {}, markdown = '') {
           (font) => `
       <div class="font-card">
         <div class="font-card-left">
-          <div class="font-aa is-${font.kind}" aria-hidden="true">Aa</div>
+          <div class="font-aa is-${font.kind}" aria-hidden="true" style="font-family: '${escapeHtml(font.name)}', var(--font-sans)">Aa</div>
           <div class="font-card-meta">
-            <span class="font-name">${escapeHtml(font.name)}</span>
-            <span class="font-sample-line">ABCDEFGHIJKLM · 0123456789</span>
+            <span class="font-name" style="font-family: '${escapeHtml(font.name)}', var(--font-sans)">${escapeHtml(font.name)}</span>
+            <span class="font-sample-line" style="font-family: '${escapeHtml(font.name)}', var(--font-sans)">ABCDEFGHIJKLM · 0123456789</span>
           </div>
         </div>
         <span class="font-role-badge is-${font.kind}">${escapeHtml(font.role)}</span>
@@ -875,6 +1176,7 @@ function renderSkillData(detail = {}, markdown = '') {
 }
 
 async function fetchJobDetail(jobId) {
+  loadCloneFontsStylesheet(jobId);
   try {
     const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
     if (!res.ok) throw new Error('Job details unavailable');
@@ -899,7 +1201,8 @@ async function fetchJobDetail(jobId) {
       );
     }
   } catch {
-    el.skillRawPreview.textContent = 'SKILL.md could not be loaded for this clone.';
+    el.studioEditor.value = '';
+    el.studioRendered.innerHTML = '<p class="skill-placeholder">SKILL.md could not be loaded for this clone.</p>';
   }
 }
 
@@ -935,7 +1238,7 @@ function populateCompleteScreen(job) {
   el.actPreview.href = `/preview/${encodeURIComponent(jobId)}/`;
   const skillHref = `/api/jobs/${encodeURIComponent(jobId)}/skill`;
   el.btnDownloadSkill.href = skillHref;
-  el.modalDownloadSkill.href = skillHref;
+  el.btnStudioDownload.href = skillHref;
 }
 
 function openJob(job) {
@@ -1166,6 +1469,13 @@ async function loadHistory() {
     const totalMB = totalBytes / (1024 * 1024);
     el.sidebarStorageFill.style.width = `${Math.min(100, Math.max(totalBytes > 0 ? 4 : 0, (totalMB / 1024) * 100))}%`;
 
+    if (el.kpiCloneCount) el.kpiCloneCount.textContent = String(items.length);
+    if (el.kpiTotalAssets) {
+      const sumAssets = items.reduce((acc, it) => acc + Number(it.assetCount || 0), 0);
+      el.kpiTotalAssets.textContent = sumAssets.toLocaleString();
+    }
+    if (el.kpiDiskUsage) el.kpiDiskUsage.textContent = formatted;
+
     renderHistory();
   } catch {
     state.history = [];
@@ -1318,9 +1628,36 @@ async function postJobAction(endpoint, successMessage) {
 }
 
 function init() {
-  el.btnToggleSidebar.addEventListener('click', () => {
+  initTheme();
+  el.btnThemeToggle?.addEventListener('click', () => {
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  });
+
+  const toggleSidebarCollapse = () => {
     const collapsed = el.appShell.classList.toggle('is-sidebar-collapsed');
     el.btnToggleSidebar.setAttribute('aria-expanded', String(!collapsed));
+  };
+  el.btnToggleSidebar.addEventListener('click', toggleSidebarCollapse);
+
+  el.railCapture?.addEventListener('click', () => switchView('capture'));
+  el.railInspector?.addEventListener('click', () => {
+    if (state.activeJobId) {
+      switchView('complete');
+    } else if (state.history.length > 0) {
+      openJob({ ...state.history[0], status: 'completed' });
+    } else {
+      toast('Select or capture a clone to inspect', true);
+    }
+  });
+  el.railStudio?.addEventListener('click', () => {
+    if (state.activeJobId) {
+      openSkillStudio();
+    } else if (state.history.length > 0) {
+      openJob({ ...state.history[0], status: 'completed' });
+      openSkillStudio();
+    } else {
+      toast('Select or capture a clone to open Skill Studio', true);
+    }
   });
 
   el.btnBrandHome.addEventListener('click', () => switchView('capture'));
@@ -1378,6 +1715,7 @@ function init() {
   el.btnPurgeTemp.addEventListener('click', purgeTempStorage);
 
   el.btnManualStart.addEventListener('click', triggerManualCapture);
+  el.btnFocusBrowser.addEventListener('click', () => postJobAction('focus-browser', 'Brought Chromium window to front'));
   el.btnCancelJob.addEventListener('click', () => cancelJobById(state.activeJobId, el.btnCancelJob));
   el.btnCancelBlocking.addEventListener('click', () => cancelJobById(state.blockingJobId, el.btnCancelBlocking));
 
@@ -1411,15 +1749,28 @@ function init() {
   };
 
   el.btnCopySkill.addEventListener('click', handleCopySkill);
-  el.modalCopySkill.addEventListener('click', handleCopySkill);
+  el.btnStudioCopy.addEventListener('click', handleCopySkill);
 
-  el.btnReviewSkill.addEventListener('click', openSkillModal);
-  el.btnCloseSkillModal.addEventListener('click', closeSkillModal);
-  el.btnSkillViewFormatted.addEventListener('click', () => setSkillModalMode('formatted'));
-  el.btnSkillViewRaw.addEventListener('click', () => setSkillModalMode('raw'));
-  el.skillModal.addEventListener('click', (e) => {
-    if (e.target === el.skillModal) closeSkillModal();
+  el.btnReviewSkill.addEventListener('click', () => openSkillStudio());
+  el.btnNavStudio.addEventListener('click', () => openSkillStudio());
+  el.btnNavInspector.addEventListener('click', () => switchView('complete'));
+  el.btnStudioBack.addEventListener('click', () => switchView('complete'));
+
+  el.studioModeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => setStudioMode(btn.dataset.studioMode));
   });
+
+  el.studioEditor.addEventListener('input', () => {
+    state.skillMarkdown = el.studioEditor.value;
+    updateStudioEditorStats(state.skillMarkdown);
+    updateStudioDirtyState();
+    renderStudioMarkdown(state.skillMarkdown);
+    renderStudioVisualStrip(state.skillMarkdown);
+  });
+
+  el.btnStudioSave.addEventListener('click', saveStudioSkill);
+  el.btnStudioReset.addEventListener('click', resetStudioSkill);
+  el.btnStudioFullscreen?.addEventListener('click', () => setStudioFullscreen(!state.studioFullscreen));
 
   el.btnOpenLogsModal.addEventListener('click', openLogsModal);
   el.btnCloseLogsModal.addEventListener('click', closeLogsModal);
@@ -1428,8 +1779,18 @@ function init() {
   });
 
   document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && state.view === 'studio') {
+      e.preventDefault();
+      if (state.skillDirty && !state.skillSaving) {
+        saveStudioSkill();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
-      closeSkillModal();
+      if (state.studioFullscreen) {
+        setStudioFullscreen(false);
+        return;
+      }
       closeLogsModal();
       return;
     }

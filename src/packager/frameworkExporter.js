@@ -25,6 +25,9 @@ const VOID_ELEMENTS = new Set([
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.avif', '.gif', '.ico']);
 const FONT_EXTS = new Set(['.woff2', '.woff', '.ttf', '.otf', '.eot']);
 const VIDEO_EXTS = new Set(['.mp4', '.webm', '.ogv', '.mov']);
+const THREE_D_WASM_EXTS = new Set(['.glb', '.gltf', '.bin', '.ktx2', '.wasm', '.glsl', '.vert', '.frag', '.splinecode', '.lottie']);
+const SCRIPT_EXTS = new Set(['.js', '.mjs', '.cjs']);
+const CSS_EXTS = new Set(['.css']);
 
 const HTML_TO_JSX_ATTRS = {
   class: 'className',
@@ -277,6 +280,75 @@ function cleanAssetFileName(localPath, usedNames) {
  * Copies captured images -> `public/images/` and fonts -> `public/fonts/`
  * and returns a lookup map from `_assets/...` to `/images/...`, `/fonts/...`, or `/_assets/...`.
  */
+async function walkFilesRecursive(dir, baseDir = dir) {
+  if (!dir || !fs.existsSync(dir)) return [];
+  const results = [];
+  const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...(await walkFilesRecursive(abs, baseDir)));
+    } else if (entry.isFile()) {
+      results.push({
+        absPath: abs,
+        relPath: path.relative(baseDir, abs).split(path.sep).join('/')
+      });
+    }
+  }
+  return results;
+}
+
+function normalizeManifestEntries(manifest, siteDir) {
+  const entries = [];
+  const seenKey = new Set();
+
+  const pushEntry = (url, localPath) => {
+    const localRel = String(localPath || '').replace(/^\.\//, '').replace(/^\/+/, '').replace(/\\/g, '/');
+    if (!localRel) return;
+    const key = `${localRel}::${url || ''}`;
+    if (seenKey.has(key)) return;
+    seenKey.add(key);
+    entries.push({ url: url || '', localRel });
+  };
+
+  if (manifest instanceof Map) {
+    for (const [k, v] of manifest.entries()) {
+      if (typeof v === 'string') {
+        pushEntry(k, v);
+      } else if (v && typeof v === 'object') {
+        pushEntry(v.url || k, v.localPath);
+      }
+    }
+  } else if (manifest && typeof manifest === 'object') {
+    for (const [k, v] of Object.entries(manifest)) {
+      if (typeof v === 'string') {
+        pushEntry(k, v);
+      } else if (v && typeof v === 'object') {
+        pushEntry(v.url || k, v.localPath);
+      }
+    }
+  }
+
+  // Fallback / merge from finalized _clone/manifest.json on disk
+  const manifestJsonPath = path.join(siteDir, '_clone', 'manifest.json');
+  if (fs.existsSync(manifestJsonPath)) {
+    try {
+      const diskManifest = JSON.parse(fs.readFileSync(manifestJsonPath, 'utf8'));
+      if (diskManifest && typeof diskManifest === 'object') {
+        for (const [k, v] of Object.entries(diskManifest)) {
+          if (typeof v === 'string') {
+            pushEntry(k, v);
+          } else if (v && typeof v === 'object') {
+            pushEntry(v.url || k, v.localPath);
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return entries;
+}
+
 async function organizeNextPublicAssets({ siteDir, nextDir, manifest }) {
   const imagesDir = path.join(nextDir, 'public', 'images');
   const fontsDir = path.join(nextDir, 'public', 'fonts');
@@ -290,39 +362,72 @@ async function organizeNextPublicAssets({ siteDir, nextDir, manifest }) {
   const usedImageNames = new Set();
   const usedFontNames = new Set();
   const usedVideoNames = new Set();
-  let imageCount = 0;
-  let fontCount = 0;
-  let videoCount = 0;
 
-  for (const entry of manifest.values()) {
-    const localRel = String(entry.localPath || '').replace(/^\.\//, '');
+  const inventory = {
+    images: [],
+    fonts: [],
+    videos: [],
+    threeDAndWasm: [],
+    scripts: [],
+    stylesheets: []
+  };
+
+  const processedLocalRels = new Set();
+  const normalizedEntries = normalizeManifestEntries(manifest, siteDir);
+
+  // Also discover any files inside siteDir/_assets that might not be in manifest
+  const diskAssetFiles = await walkFilesRecursive(path.join(siteDir, '_assets'), siteDir);
+  for (const f of diskAssetFiles) {
+    normalizedEntries.push({ url: '', localRel: f.relPath });
+  }
+
+  for (const entry of normalizedEntries) {
+    const localRel = entry.localRel;
     if (!localRel) continue;
 
     const absSource = path.join(siteDir, localRel);
     if (!fs.existsSync(absSource)) continue;
 
+    if (processedLocalRels.has(localRel)) {
+      if (entry.url && localPathToPublic.has(localRel)) {
+        urlToPublic.set(entry.url, localPathToPublic.get(localRel));
+      }
+      continue;
+    }
+    processedLocalRels.add(localRel);
+
+    const st = await fsp.stat(absSource).catch(() => null);
+    const bytes = st?.size || 0;
     let publicRef = `/${localRel}`;
     const ext = path.posix.extname(localRel).toLowerCase();
+
     if (IMAGE_EXTS.has(ext)) {
       const cleanName = cleanAssetFileName(localRel, usedImageNames);
       await fsp.copyFile(absSource, path.join(imagesDir, cleanName));
       publicRef = `/images/${cleanName}`;
       localPathToPublic.set(localRel, publicRef);
-      imageCount++;
+      inventory.images.push({ publicPath: publicRef, staticPath: localRel, bytes });
     } else if (FONT_EXTS.has(ext)) {
       const cleanName = cleanAssetFileName(localRel, usedFontNames);
       await fsp.copyFile(absSource, path.join(fontsDir, cleanName));
       publicRef = `/fonts/${cleanName}`;
       localPathToPublic.set(localRel, publicRef);
-      fontCount++;
+      inventory.fonts.push({ publicPath: publicRef, staticPath: localRel, bytes });
     } else if (VIDEO_EXTS.has(ext)) {
       const cleanName = cleanAssetFileName(localRel, usedVideoNames);
       await fsp.copyFile(absSource, path.join(videosDir, cleanName));
       publicRef = `/videos/${cleanName}`;
       localPathToPublic.set(localRel, publicRef);
-      videoCount++;
+      inventory.videos.push({ publicPath: publicRef, staticPath: localRel, bytes });
     } else {
       localPathToPublic.set(localRel, publicRef);
+      if (THREE_D_WASM_EXTS.has(ext)) {
+        inventory.threeDAndWasm.push({ publicPath: publicRef, staticPath: localRel, ext, bytes });
+      } else if (SCRIPT_EXTS.has(ext)) {
+        inventory.scripts.push({ publicPath: publicRef, staticPath: localRel, bytes });
+      } else if (CSS_EXTS.has(ext)) {
+        inventory.stylesheets.push({ publicPath: publicRef, staticPath: localRel, bytes });
+      }
     }
 
     if (entry.url) {
@@ -330,7 +435,17 @@ async function organizeNextPublicAssets({ siteDir, nextDir, manifest }) {
     }
   }
 
-  return { localPathToPublic, urlToPublic, imageCount, fontCount, videoCount };
+  return {
+    localPathToPublic,
+    urlToPublic,
+    imageCount: inventory.images.length,
+    fontCount: inventory.fonts.length,
+    videoCount: inventory.videos.length,
+    threeDCount: inventory.threeDAndWasm.length,
+    scriptCount: inventory.scripts.length,
+    stylesheetCount: inventory.stylesheets.length,
+    assetInventory: inventory
+  };
 }
 
 function resolvePublicAssetRef(rawVal, localPathToPublic, fromCssLocalPath = null, inCss = false, urlToPublic = null) {
@@ -934,10 +1049,17 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
     } catch {}
   }
 
-  // 2. Append any captured CSS files from manifest not directly linked in HTML (e.g. dynamic chunks)
-  for (const entry of manifest.values()) {
+  // 2. Append any captured CSS files from manifest or disk not directly linked in HTML (e.g. dynamic chunks)
+  const extraCssEntries = normalizeManifestEntries(manifest, siteDir);
+  const diskCssFiles = await walkFilesRecursive(path.join(siteDir, '_assets'), siteDir);
+  for (const f of diskCssFiles) {
+    if (f.relPath.toLowerCase().endsWith('.css')) {
+      extraCssEntries.push({ url: '', localRel: f.relPath });
+    }
+  }
+  for (const entry of extraCssEntries) {
     if (totalBytes > 8 * 1024 * 1024) break;
-    const relPath = String(entry.localPath || '').replace(/^\.\//, '');
+    const relPath = entry.localRel;
     if (!relPath || !relPath.toLowerCase().endsWith('.css') || seenCssPaths.has(relPath)) continue;
     try {
       const raw = await fsp.readFile(path.join(siteDir, relPath), 'utf8');
@@ -952,8 +1074,20 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
 
   const cssVars = new Map();
   const colors = new Set();
+  const colorRoles = new Map(); // hex -> Set(varName or prop)
   const fonts = new Set();
   const borderRadii = new Set();
+  const fontFaces = [];
+  const seenFontFaces = new Set();
+  const keyframes = [];
+  const seenKeyframes = new Set();
+  const easings = new Set();
+  const transitionRules = [];
+  const seenTransitionSelectors = new Set();
+  const layoutSnippets = [];
+  const seenLayoutSelectors = new Set();
+  const typographyScale = [];
+  const seenTypeSelectors = new Set();
 
   const GENERIC_FONT_KEYWORDS = new Set([
     'inherit',
@@ -974,6 +1108,101 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
     'ui-monospace'
   ]);
 
+  const inspectRuleForArchitecture = (node) => {
+    if (node.type === 'atrule') {
+      const atName = (node.name || '').toLowerCase();
+      if (atName === 'font-face' && fontFaces.length < 14) {
+        const formatted = formatCssNode(node);
+        if (formatted && !seenFontFaces.has(formatted)) {
+          seenFontFaces.add(formatted);
+          fontFaces.push(formatted);
+        }
+      } else if ((atName === 'keyframes' || atName === '-webkit-keyframes') && keyframes.length < 14) {
+        const kfName = (node.params || '').trim();
+        if (kfName && !seenKeyframes.has(kfName)) {
+          const formatted = formatCssNode(node);
+          if (formatted && formatted.length <= 1400) {
+            seenKeyframes.add(kfName);
+            keyframes.push(formatted);
+          }
+        }
+      } else if (node.nodes && node.nodes.length > 0) {
+        node.each((child) => inspectRuleForArchitecture(child));
+      }
+      return;
+    }
+
+    if (node.type !== 'rule') return;
+    const selector = (node.selector || '').trim();
+    if (!selector || selector.length > 140) return;
+
+    const decls = [];
+    let isLayout = false;
+    let isMotion = false;
+    let fontSize = '';
+    let lineHeight = '';
+    let fontWeight = '';
+    let letterSpacing = '';
+
+    node.each((child) => {
+      if (child.type !== 'decl') return;
+      const prop = (child.prop || '').toLowerCase();
+      const val = (child.value || '').trim();
+      decls.push({ prop, val });
+
+      if (
+        (prop === 'display' && /^(grid|inline-grid|flex|inline-flex)$/i.test(val)) ||
+        prop === 'grid-template-columns' ||
+        (prop === 'position' && /^sticky$/i.test(val)) ||
+        prop === 'backdrop-filter' ||
+        prop === '-webkit-backdrop-filter' ||
+        (prop.startsWith('background') && /(linear-gradient|radial-gradient|conic-gradient)/i.test(val)) ||
+        (prop === 'box-shadow' && val !== 'none')
+      ) {
+        isLayout = true;
+      }
+
+      if (
+        (prop === 'transition' && val !== 'none') ||
+        (prop === 'animation' && val !== 'none') ||
+        prop === 'animation-timing-function' ||
+        prop === 'transition-timing-function' ||
+        prop === 'will-change'
+      ) {
+        isMotion = true;
+      }
+
+      if (prop === 'font-size' && !fontSize) fontSize = val;
+      if (prop === 'line-height' && !lineHeight) lineHeight = val;
+      if (prop === 'font-weight' && !fontWeight) fontWeight = val;
+      if (prop === 'letter-spacing' && !letterSpacing) letterSpacing = val;
+    });
+
+    if (isLayout && layoutSnippets.length < 14 && !seenLayoutSelectors.has(selector) && decls.length >= 2 && decls.length <= 16) {
+      const formatted = formatCssNode(node);
+      if (formatted && formatted.length <= 650) {
+        seenLayoutSelectors.add(selector);
+        layoutSnippets.push(formatted);
+      }
+    }
+
+    if (isMotion && transitionRules.length < 16 && !seenTransitionSelectors.has(selector) && decls.length <= 12) {
+      const motionDecls = decls
+        .filter((d) => /^(transition|animation|transform|opacity|will-change|filter)/i.test(d.prop))
+        .map((d) => `  ${d.prop}: ${d.val};`)
+        .join('\n');
+      if (motionDecls) {
+        seenTransitionSelectors.add(selector);
+        transitionRules.push(`${selector} {\n${motionDecls}\n}`);
+      }
+    }
+
+    if (fontSize && (lineHeight || fontWeight) && typographyScale.length < 12 && !seenTypeSelectors.has(selector)) {
+      seenTypeSelectors.add(selector);
+      typographyScale.push({ selector, fontSize, lineHeight: lineHeight || '—', fontWeight: fontWeight || '—', letterSpacing: letterSpacing || '—' });
+    }
+  };
+
   for (const src of loadedSources) {
     const rewrittenCss = src.css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (_, q, u) => {
       const mapped = resolvePublicAssetRef(u, localPathToPublic, src.localPath, true, urlToPublic);
@@ -992,6 +1221,8 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
           if (formattedImport) importBlocks.push(formattedImport);
           return;
         }
+
+        inspectRuleForArchitecture(node);
 
         node.walkDecls?.((d) => {
           if (d.prop.startsWith('--') && cssVars.size < 60 && !d.prop.startsWith('--tw-')) {
@@ -1019,12 +1250,23 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
               borderRadii.add(rad);
             }
           }
+          const easingMatches = d.value.match(/(?:cubic-bezier|steps|linear)\([^)]+\)/gi);
+          if (easingMatches) {
+            for (const ez of easingMatches) {
+              if (easings.size < 16) easings.add(ez.trim());
+            }
+          }
           const hexMatches = d.value.match(/#[0-9a-fA-F]{3,8}\b/g);
           if (hexMatches) {
             for (const h of hexMatches) {
-              if (colors.size >= 24) break;
               const norm = h.toLowerCase();
-              if (norm.length === 4 || norm.length === 7) colors.add(norm);
+              if (norm.length === 4 || norm.length === 7) {
+                if (colors.size < 28) colors.add(norm);
+                if (!colorRoles.has(norm)) colorRoles.set(norm, new Set());
+                if (colorRoles.get(norm).size < 3) {
+                  colorRoles.get(norm).add(d.prop);
+                }
+              }
             }
           }
         });
@@ -1049,31 +1291,53 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
     sections.join('\n\n') ||
     `/* === Base Styles === */\n\nhtml,\nbody {\n  margin: 0;\n  padding: 0;\n}\n`;
 
+  const colorRoleList = Array.from(colorRoles.entries()).map(([hex, props]) => ({
+    hex,
+    roles: Array.from(props)
+  }));
+
   return {
     globalsCss: `${globalsCss}\n`,
     cssVars: Array.from(cssVars.entries()),
     colors: Array.from(colors),
+    colorRoles: colorRoleList,
     fonts: Array.from(fonts),
-    borderRadii: Array.from(borderRadii)
+    borderRadii: Array.from(borderRadii),
+    fontFaces,
+    keyframes,
+    easings: Array.from(easings),
+    transitionRules,
+    layoutSnippets,
+    typographyScale
   };
 }
 
-function detectStack({ htmlContent, manifest }) {
+function detectStack({ htmlContent, manifest, assetInventory = null }) {
   const stack = new Set();
-  const lowerHtml = htmlContent.toLowerCase();
-  const manifestUrls = Array.from(manifest.keys()).map((u) => u.toLowerCase());
-  const allStrings = [lowerHtml, ...manifestUrls].join('\n');
+  const lowerHtml = String(htmlContent || '').toLowerCase();
+  const manifestUrls = manifest instanceof Map
+    ? Array.from(manifest.keys()).map((u) => String(u).toLowerCase())
+    : manifest && typeof manifest === 'object'
+      ? Object.keys(manifest).map((u) => String(u).toLowerCase())
+      : [];
+  const diskPaths = assetInventory
+    ? [
+        ...assetInventory.threeDAndWasm.map((a) => a.staticPath.toLowerCase()),
+        ...assetInventory.scripts.map((a) => a.staticPath.toLowerCase())
+      ]
+    : [];
+  const allStrings = [lowerHtml, ...manifestUrls, ...diskPaths].join('\n');
 
-  if (allStrings.includes('three') || manifestUrls.some((u) => /\.(glb|gltf|ktx2|bin)(\?|$)/.test(u))) {
+  if (allStrings.includes('three') || manifestUrls.some((u) => /\.(glb|gltf|ktx2|bin)(\?|$)/.test(u)) || diskPaths.some((p) => /\.(glb|gltf|ktx2|bin)$/.test(p))) {
     stack.add('Three.js / WebGL 3D');
   }
   if (allStrings.includes('spline-viewer') || allStrings.includes('splinetool') || manifestUrls.some((u) => /\.splinecode(\?|$)/.test(u))) {
     stack.add('Spline 3D');
   }
-  if (manifestUrls.some((u) => /\.(glsl|vert|frag)(\?|$)/.test(u)) || lowerHtml.includes('<canvas') || lowerHtml.includes('x-shader/')) {
+  if (manifestUrls.some((u) => /\.(glsl|vert|frag)(\?|$)/.test(u)) || diskPaths.some((p) => /\.(glsl|vert|frag)$/.test(p)) || lowerHtml.includes('<canvas') || lowerHtml.includes('x-shader/')) {
     stack.add('Custom WebGL / GLSL Shaders');
   }
-  if (allStrings.includes('draco') || allStrings.includes('basis') || manifestUrls.some((u) => u.includes('.wasm'))) {
+  if (allStrings.includes('draco') || allStrings.includes('basis') || manifestUrls.some((u) => u.includes('.wasm')) || diskPaths.some((p) => p.endsWith('.wasm'))) {
     stack.add('WebAssembly (Draco / Basis / Physics WASM)');
   }
   if (allStrings.includes('gsap') || allStrings.includes('scrolltrigger')) {
@@ -1216,6 +1480,113 @@ ${components.map((c) => `   - \`components/${c.name}.tsx\``).join('\n')}
 `;
 }
 
+function formatBytesShort(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function inferComponentLayoutPattern(compName, tag, summary, jsxBody) {
+  const lowerName = String(compName || '').toLowerCase();
+  const lowerJsx = String(jsxBody || '').toLowerCase();
+  if (lowerName === 'header' || tag === 'header' || tag === 'nav') {
+    return lowerJsx.includes('sticky') || lowerJsx.includes('fixed')
+      ? 'Sticky / Fixed Top Navigation Bar'
+      : 'Top Navigation Bar';
+  }
+  if (lowerName === 'footer' || tag === 'footer') {
+    return 'Multi-Column Site Footer';
+  }
+  if (lowerName === 'hero') {
+    if (lowerJsx.includes('<video') || lowerJsx.includes('<canvas')) {
+      return 'Hero Showcase with Embedded Media / Interactive Canvas';
+    }
+    if (lowerJsx.includes('grid') || lowerJsx.includes('split')) {
+      return '2-Column / Split Hero Section';
+    }
+    return 'Centered Above-the-Fold Hero Showcase';
+  }
+  if (lowerJsx.includes('<canvas')) return 'Interactive WebGL / Canvas Section';
+  if (lowerJsx.includes('<video')) return 'Video Showcase Section';
+  if (lowerJsx.includes('bento') || lowerJsx.includes('grid')) return 'Grid / Bento Feature Showcase';
+  if (lowerJsx.includes('carousel') || lowerJsx.includes('marquee')) return 'Horizontal Carousel / Marquee Strip';
+  if (lowerJsx.includes('faq') || lowerJsx.includes('accordion')) return 'Accordion / FAQ Section';
+  if (lowerJsx.includes('pricing')) return 'Pricing / Plan Comparison Grid';
+  return `Semantic Content Section (${summary || `<${tag}>`})`;
+}
+
+function extractReadableSnippet(code, matchIndex, radius = 160) {
+  const start = Math.max(0, matchIndex - 60);
+  const end = Math.min(code.length, matchIndex + radius);
+  let slice = code.slice(start, end).trim();
+  // If minified single-line, format lightly around braces/semicolons for readability
+  if (!slice.includes('\n') && slice.length > 100) {
+    slice = slice
+      .replace(/\{/g, '{\n  ')
+      .replace(/;\s*/g, ';\n  ')
+      .replace(/\}/g, '\n}')
+      .replace(/\n\s*\n/g, '\n');
+  }
+  return slice.slice(0, 380).trim();
+}
+
+async function extractMotionMechanics({ siteDir, collectedScripts = [], assetInventory = null }) {
+  const findings = [];
+  const seenKeys = new Set();
+
+  const patterns = [
+    { kind: 'IntersectionObserver', regex: /new\s+IntersectionObserver\s*\(/ },
+    { kind: 'GSAP / ScrollTrigger', regex: /\b(?:gsap\.(?:to|from|fromTo|timeline)|ScrollTrigger\.create)\s*\(/ },
+    { kind: 'Lenis Smooth Scroll', regex: /new\s+Lenis\s*\(/ },
+    { kind: 'Three.js / WebGL', regex: /new\s+(?:THREE\.)?(?:WebGLRenderer|ShaderMaterial|PerspectiveCamera)\s*\(/ },
+    { kind: 'requestAnimationFrame Loop', regex: /\brequestAnimationFrame\s*\(/ }
+  ];
+
+  const scanText = (sourceLabel, code) => {
+    if (!code || findings.length >= 10) return;
+    for (const pat of patterns) {
+      if (findings.length >= 10) break;
+      const key = `${pat.kind}::${sourceLabel}`;
+      if (seenKeys.has(key)) continue;
+      const match = pat.regex.exec(code);
+      if (match) {
+        seenKeys.add(key);
+        findings.push({
+          kind: pat.kind,
+          source: sourceLabel,
+          snippet: extractReadableSnippet(code, match.index)
+        });
+      }
+    }
+  };
+
+  // 1. Scan inline scripts captured from HTML
+  let inlineIdx = 0;
+  for (const s of collectedScripts) {
+    if (s.inlineCode) {
+      inlineIdx++;
+      scanText(`inline-script-${inlineIdx}`, s.inlineCode);
+    }
+  }
+
+  // 2. Scan captured JS files (bounded to keep export fast)
+  const scriptFiles = assetInventory?.scripts || [];
+  let scannedBytes = 0;
+  for (const sf of scriptFiles) {
+    if (findings.length >= 10 || scannedBytes > 4 * 1024 * 1024) break;
+    if (sf.bytes > 1.2 * 1024 * 1024) continue;
+    try {
+      const abs = path.join(siteDir, sf.staticPath);
+      const raw = await fsp.readFile(abs, 'utf8');
+      scannedBytes += raw.length;
+      scanText(sf.publicPath, raw);
+    } catch {}
+  }
+
+  return findings;
+}
+
 function buildSkillMarkdown({
   targetUrl,
   pageTitle,
@@ -1225,20 +1596,28 @@ function buildSkillMarkdown({
   components,
   imageCount,
   fontCount,
-  videoCount
+  videoCount,
+  threeDCount = 0,
+  scriptCount = 0,
+  stylesheetCount = 0,
+  assetInventory = null,
+  motionMechanics = []
 }) {
   const slug = String(host || 'site')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'cloned-site';
 
-  const colorList = cssInfo.colors.length > 0
-    ? cssInfo.colors.map((c) => `- \`${c}\``).join('\n')
-    : '- *(Inspect `2-nextjs-app/app/globals.css` for dynamic/inline color tokens)*';
+  // Color palette with usage roles
+  const colorRoles = cssInfo.colorRoles?.length > 0
+    ? cssInfo.colorRoles.slice(0, 24).map((c) => `- \`${c.hex}\` — used in ${c.roles.map((r) => `\`${r}\``).join(', ')}`).join('\n')
+    : cssInfo.colors.length > 0
+      ? cssInfo.colors.map((c) => `- \`${c}\``).join('\n')
+      : '- *(Inspect `2-nextjs-app/app/globals.css` for dynamic/inline color tokens)*';
 
   const rootVars = cssInfo.cssVars.length > 0
     ? cssInfo.cssVars
-        .slice(0, 40)
+        .slice(0, 45)
         .map(([k, v]) => `  ${k}: ${v};`)
         .join('\n')
     : '  /* Define primary tokens extracted from app/globals.css */';
@@ -1251,30 +1630,111 @@ function buildSkillMarkdown({
     ? cssInfo.borderRadii.map((r) => `- \`${r}\``).join('\n')
     : '- *(Standard rectangular / pill radii in CSS)*';
 
+  const fontFaceBlock = cssInfo.fontFaces?.length > 0
+    ? `### Extracted \`@font-face\` Rules\n\`\`\`css\n${cssInfo.fontFaces.slice(0, 6).join('\n\n')}\n\`\`\``
+    : '*(No external `@font-face` declarations extracted; using system or CSS-imported font stack.)*';
+
+  const typeScaleBlock = cssInfo.typographyScale?.length > 0
+    ? `### Typography Scale\n| Selector | Font Size | Line Height | Weight | Letter Spacing |\n| --- | --- | --- | --- | --- |\n${cssInfo.typographyScale
+        .map((t) => `| \`${t.selector.replace(/\|/g, '\\|')}\` | \`${t.fontSize}\` | \`${t.lineHeight}\` | \`${t.fontWeight}\` | \`${t.letterSpacing}\` |`)
+        .join('\n')}`
+    : '';
+
+  const layoutSnippetsBlock = cssInfo.layoutSnippets?.length > 0
+    ? `### Extracted Layout, Glass & Surface CSS\n\`\`\`css\n${cssInfo.layoutSnippets.slice(0, 10).join('\n\n')}\n\`\`\``
+    : '*(No standalone grid/flex/glass rules exceeded extraction threshold; inspect `2-nextjs-app/app/globals.css`.)*';
+
+  // Asset inventory lists
+  const imagePaths = assetInventory?.images?.slice(0, 20) || [];
+  const fontPaths = assetInventory?.fonts || [];
+  const videoPaths = assetInventory?.videos || [];
+  const threeDPaths = assetInventory?.threeDAndWasm || [];
+
+  const imageListMd = imagePaths.length > 0
+    ? imagePaths.map((img) => `- \`${img.publicPath}\` (${formatBytesShort(img.bytes)}) ← \`1-exact-static/${img.staticPath}\``).join('\n')
+      + (imageCount > imagePaths.length ? `\n- *...and ${imageCount - imagePaths.length} more images in \`2-nextjs-app/public/images/\`*` : '')
+    : '- *(No raster/SVG images extracted into `public/images/`)*';
+
+  const fontFilesMd = fontPaths.length > 0
+    ? fontPaths.map((f) => `- \`${f.publicPath}\` (${formatBytesShort(f.bytes)}) ← \`1-exact-static/${f.staticPath}\``).join('\n')
+    : '- *(No local font files in `public/fonts/`)*';
+
+  const media3dMd = [...videoPaths, ...threeDPaths].length > 0
+    ? [...videoPaths, ...threeDPaths]
+        .slice(0, 16)
+        .map((m) => `- \`${m.publicPath}\` (${formatBytesShort(m.bytes)})`)
+        .join('\n')
+    : '- *(No video, Lottie, GLB/GLTF, or WASM binaries captured)*';
+
+  // Motion & Animation mechanics
   const motionLibs = stack.filter((s) =>
     /Three\.js|Spline|WebGL|WebAssembly|GSAP|Lenis|Locomotive|Framer|Lottie/i.test(s)
   );
 
-  const sectionOrder = components
-    .map((c, idx) => `${idx + 1}. \`<${c.name} />\` (\`<${c.tag}>\`, \`${c.summary}\`)`)
-    .join('\n');
+  const keyframesMd = cssInfo.keyframes?.length > 0
+    ? `### Extracted \`@keyframes\` Blocks\n\`\`\`css\n${cssInfo.keyframes.slice(0, 8).join('\n\n')}\n\`\`\``
+    : '*(No CSS `@keyframes` blocks found in captured stylesheets.)*';
+
+  const easingsMd = cssInfo.easings?.length > 0
+    ? `### Extracted Easing Curves & Timing Functions\n${cssInfo.easings.map((e) => `- \`${e}\``).join('\n')}`
+    : '- Standard CSS transitions (`ease`, `ease-out`)';
+
+  const transitionsMd = cssInfo.transitionRules?.length > 0
+    ? `### Extracted Transition & Animation Rules\n\`\`\`css\n${cssInfo.transitionRules.slice(0, 10).join('\n\n')}\n\`\`\``
+    : '';
+
+  const jsMotionMd = motionMechanics.length > 0
+    ? `### Extracted JS Scroll, Observer & 3D Setup\n${motionMechanics
+        .map((m) => `#### ${m.kind} (\`${m.source}\`)\n\`\`\`js\n${m.snippet}\n\`\`\``)
+        .join('\n\n')}`
+    : '';
+
+  // Section-by-Section Blueprint
+  const sectionBlueprints = components
+    .map((c, idx) => {
+      const snippetBlock = c.jsxSnippet
+        ? `\n\`\`\`tsx\n${c.jsxSnippet}\n\`\`\``
+        : '';
+      return `### ${idx + 1}. \`<${c.name} />\` — ${c.layoutPattern || c.summary}
+- **Root Tag & Selector:** \`<${c.tag}>\` (\`${c.summary}\`)
+- **Component File:** \`2-nextjs-app/components/${c.name}.tsx\`
+- **Recreation Guidance:** Preserve the structural hierarchy, spacing rhythm, and surface classes below while swapping in original copy and media.${snippetBlock}`;
+    })
+    .join('\n\n');
 
   return `---
 name: ${slug}-design-system
-description: Design tokens, typography, layout structure, and motion/WebGL guidelines extracted from ${pageTitle} (${targetUrl}). Use when building or restyling UI to match this site's visual system.
+description: Deep architectural blueprint, exact asset map, CSS layout/animation snippets, and component structure extracted from ${pageTitle} (${targetUrl}).
 ---
 
-# ${pageTitle} — Design & Motion Skill
+# ${pageTitle} — Architectural Design & Motion Skill
 
-Use this skill when building components, pages, or motion sequences inspired by **${host}** (\`${targetUrl}\`).
+Use this blueprint when building components, landing pages, or motion sequences modeled on **${host}** (\`${targetUrl}\`).
 
-## 1. Visual Identity & Stack
-- **Source Domain:** \`${host}\`
-- **Captured Assets:** ${imageCount} images, ${fontCount} fonts, ${videoCount} videos
+## 1. Architecture & Asset Map
+
+- **Source Domain:** \`${host}\` (\`${targetUrl}\`)
 - **Detected Technologies:** ${stack.length > 0 ? stack.join(', ') : 'Semantic HTML / CSS / JavaScript'}
+- **Captured Assets:** ${imageCount} images, ${fontCount} fonts, ${videoCount} videos${threeDCount > 0 ? `, ${threeDCount} 3D/WASM/Lottie` : ''}${scriptCount > 0 ? `, ${scriptCount} JS bundles` : ''}${stylesheetCount > 0 ? `, ${stylesheetCount} stylesheets` : ''}
+- **Directory Mapping:**
+  - \`1-exact-static/\` — Pixel-exact offline mirror (\`index.html\`, \`_assets/\`, \`_clone/manifest.json\`).
+  - \`2-nextjs-app/\` — Next.js App Router scaffold (\`app/globals.css\`, \`components/*.tsx\`, \`public/images/\`, \`public/fonts/\`, \`public/videos/\`, \`public/_assets/\`).
 
-## 2. Color Palette
-${colorList}
+### Images (\`2-nextjs-app/public/images/\` — ${imageCount} files)
+${imageListMd}
+
+### Custom Fonts (\`2-nextjs-app/public/fonts/\` — ${fontCount} files)
+${fontFilesMd}
+
+${fontFaceBlock}
+
+### Videos, 3D & WASM Assets (${videoCount + threeDCount} files)
+${media3dMd}
+
+## 2. Visual Design System & Actual CSS Snippets
+
+### Brand Color Palette & Roles
+${colorRoles}
 
 ### Core \`:root\` CSS Variables
 \`\`\`css
@@ -1283,30 +1743,40 @@ ${rootVars}
 }
 \`\`\`
 
-## 3. Typography & Border Radii
 ### Font Families
 ${fontLines}
+
+${typeScaleBlock}
 
 ### Border Radii Tokens
 ${radiiLines}
 
-## 4. Page Structure & Section Cadence
-${sectionOrder}
+${layoutSnippetsBlock}
 
-## 5. Motion, Scroll & 3D WebGL System
-${
-  motionLibs.length > 0
-    ? motionLibs.map((m) => `- **${m}:** Preserve timing curves, GPU-composited transforms, and canvas mount guards (\`reactStrictMode: false\`).`).join('\n')
-    : '- Rely on lightweight CSS transitions (`transform`, `opacity`) and clean typographic hierarchy.'
-}
-- Keep \`:root\` custom properties and \`@layer\` cascade ordering intact when porting rules into Tailwind CSS or CSS Modules.
-- Use captured \`public/fonts/\` and \`public/images/\` assets locally without external CDN calls.
+## 3. Motion, Animation & Interaction Mechanics
 
-## 6. Reusable AI Prompt Instructions
-When asked to build a page or component using this design system:
-1. Adopt the exact color tokens and \`:root\` variables defined above—avoid generic default palettes.
-2. Apply the extracted font families (\`${cssInfo.fonts[0] || 'sans-serif'}\`) and border-radius rhythm consistently across cards, controls, and surfaces.
-3. Follow the vertical section flow listed in Section 4 and match the spacing, contrast, and motion cadence observed in \`1-exact-static/\` and \`2-nextjs-app/components/\`.
+- **Motion & 3D Stack:** ${motionLibs.length > 0 ? motionLibs.join(', ') : 'CSS transitions, transforms & scroll reveals'}
+
+${easingsMd}
+
+${keyframesMd}
+
+${transitionsMd}
+
+${jsMotionMd}
+
+## 4. Section-by-Section Blueprint
+
+${sectionBlueprints}
+
+## 5. Ready-to-Use AI Agent Execution Instructions
+
+When building a new site or redesigning an existing project with this skill (Antigravity, Claude Code, Cursor):
+1. **Load Tokens & Fonts First:** Copy the \`:root\` CSS variables and \`@font-face\` declarations from Section 2 into \`app/globals.css\` (or your global stylesheet) and place local font files in \`public/fonts/\`.
+2. **Enforce Palette Discipline:** Use the exact hex tokens and role mappings above—avoid substituting generic Tailwind slate/blue defaults.
+3. **Replicate Layout Mechanics:** Apply the extracted CSS Grid/Flexbox, sticky header, and surface/glass rules from Section 2 verbatim or translate them 1:1 to Tailwind utility classes.
+4. **Match Motion Physics:** Reuse the exact \`cubic-bezier(...)\` curves, \`@keyframes\`, and IntersectionObserver/scroll patterns in Section 3; keep \`reactStrictMode: false\` if mounting WebGL/Three.js canvases.
+5. **Compose Sections in Order:** Follow the Section 4 blueprint (\`${components.map((c) => c.name).join(' → ')}\`), replacing copy and media with original content while preserving visual rhythm and contrast.
 `;
 }
 
@@ -1357,7 +1827,17 @@ export async function generateFrameworkExports({
   await fsp.mkdir(appDir, { recursive: true });
   await fsp.mkdir(componentsDir, { recursive: true });
 
-  const { localPathToPublic, urlToPublic, imageCount, fontCount, videoCount } = await organizeNextPublicAssets({
+  const {
+    localPathToPublic,
+    urlToPublic,
+    imageCount,
+    fontCount,
+    videoCount,
+    threeDCount,
+    scriptCount,
+    stylesheetCount,
+    assetInventory
+  } = await organizeNextPublicAssets({
     siteDir,
     nextDir,
     manifest
@@ -1512,14 +1992,26 @@ ${jsxBody}
 }
 `;
     await fsp.writeFile(path.join(componentsDir, `${compName}.tsx`), compSource, 'utf8');
+    const summary = node.attribs?.id
+      ? `#${node.attribs.id}`
+      : node.attribs?.class
+        ? `.${String(node.attribs.class).split(/\s+/)[0]}`
+        : 'Semantic section';
+    const tag = (node.name || 'div').toLowerCase();
+    const jsxLines = jsxBody.split('\n').slice(0, 18);
+    let jsxSnippet = jsxLines.join('\n').trim();
+    if (jsxSnippet.length > 950) {
+      jsxSnippet = `${jsxSnippet.slice(0, 950)}\n  {/* ... */}`;
+    } else if (jsxBody.split('\n').length > 18) {
+      jsxSnippet = `${jsxSnippet}\n  {/* ... */}`;
+    }
+
     components.push({
       name: compName,
-      tag: (node.name || 'div').toLowerCase(),
-      summary: node.attribs?.id
-        ? `#${node.attribs.id}`
-        : node.attribs?.class
-          ? `.${String(node.attribs.class).split(/\s+/)[0]}`
-          : 'Semantic section'
+      tag,
+      summary,
+      layoutPattern: inferComponentLayoutPattern(compName, tag, summary, jsxBody),
+      jsxSnippet
     });
     return { kind: 'component', compName };
   }
@@ -1864,7 +2356,8 @@ declare module 'react' {
 }
 `;
 
-  const stack = detectStack({ htmlContent: staticHtml, manifest });
+  const stack = detectStack({ htmlContent: staticHtml, manifest, assetInventory });
+  const motionMechanics = await extractMotionMechanics({ siteDir, collectedScripts, assetInventory });
   const host = (() => {
     try {
       return new URL(targetUrl).hostname.replace(/[^a-z0-9.-]/gi, '_');
@@ -1884,7 +2377,12 @@ declare module 'react' {
     components,
     imageCount,
     fontCount,
-    videoCount
+    videoCount,
+    threeDCount,
+    scriptCount,
+    stylesheetCount,
+    assetInventory,
+    motionMechanics
   });
   const nextReadmeMd = buildNextReadme({ targetUrl });
 

@@ -27,9 +27,11 @@ export function createNetworkInterceptor({
   siteDir,
   targetUrl,
   userAgent,
+  deferRootLock = false,
   onLog,
   onProgress
 }) {
+  let rootLockDeferred = Boolean(deferRootLock);
   const manifest = new Map(); // canonicalUrl -> { url, localPath, contentType, resourceType, bytes }
   const usedLocalPaths = new Set();
   const inFlightWrites = new Set();
@@ -221,7 +223,7 @@ export function createNetworkInterceptor({
         !isPrefetchRequest(request);
 
       // Lock rawRootHtml strictly to the first 200 OK HTML document matching target pathname
-      if (isMainNavDoc && isHtmlContent && status === 200 && !mainDocument.locked) {
+      if (!rootLockDeferred && isMainNavDoc && isHtmlContent && status === 200 && !mainDocument.locked) {
         let respPathname = '/';
         try {
           respPathname = normalizePathname(new URL(canonicalUrl).pathname);
@@ -372,11 +374,22 @@ export function createNetworkInterceptor({
     await Promise.allSettled(workers);
   }
 
+  function clearMainDocument() {
+    rootLockDeferred = false;
+    mainDocument = {
+      url: null,
+      html: null,
+      status: null,
+      locked: false
+    };
+  }
+
   return {
     attach,
     waitForInFlight,
     downloadDiscoveredUrls,
     resetRootLockIfEmptyOrDifferent,
+    clearMainDocument,
     getPendingRequestCount: () => pendingNetworkRequests.size,
     getMainDocument: () => mainDocument,
     getManifest: () => manifest,

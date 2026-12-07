@@ -27,6 +27,7 @@ export async function captureWebsite({
   onLog,
   onProgress,
   waitForManualTrigger,
+  onRegisterFocusBrowser,
   signal
 }) {
   const {
@@ -34,13 +35,28 @@ export async function captureWebsite({
     waitForManualStart = false,
     scrollStepDelayMs = 450,
     timeoutMs = 180_000,
-    snapshotDomFallback = false
+    snapshotDomFallback = false,
+    persistentProfileDir = null
   } = options;
 
   let browser;
   let context;
   let abortedReason = null;
+  let manualTriggerUsed = false;
+  let deadlineTimer = null;
+  let hardStopTimer = null;
   const abortListeners = new Set();
+
+  function startCaptureTimers() {
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+    if (hardStopTimer) clearTimeout(hardStopTimer);
+    deadlineTimer = setTimeout(() => {
+      onLog?.('Capture timeout reached; finishing up captured assets...');
+    }, timeoutMs);
+    hardStopTimer = setTimeout(() => {
+      triggerAbort(`Capture exceeded maximum runtime limit (${Math.round((timeoutMs + 30_000) / 1000)}s).`);
+    }, timeoutMs + 30_000);
+  }
 
   function triggerAbort(reason) {
     if (abortedReason) return;
@@ -71,21 +87,19 @@ export async function captureWebsite({
   };
   signal?.addEventListener('abort', onExternalAbort, { once: true });
 
-  const deadlineTimer = setTimeout(() => {
-    onLog?.('Capture timeout reached; finishing up captured assets...');
-  }, timeoutMs);
-
-  const hardStopTimer = setTimeout(() => {
-    triggerAbort(`Capture exceeded maximum runtime limit (${Math.round((timeoutMs + 30_000) / 1000)}s).`);
-  }, timeoutMs + 30_000);
+  // Only start the capture timeout immediately if we are not waiting for manual login/trigger
+  if (!(headful && waitForManualStart)) {
+    startCaptureTimers();
+  }
 
   try {
     throwIfAborted();
     onStatus?.('launching_browser', headful ? 'Launching visible Chromium window...' : 'Launching headless Chromium...');
-    const launched = await launchCaptureBrowser({ headful });
+    const launched = await launchCaptureBrowser({ headful, persistentProfileDir });
     browser = launched.browser;
     context = launched.context;
-    const { page, userAgent } = launched;
+    const { page, userAgent, bringWindowToFront } = launched;
+    onRegisterFocusBrowser?.(bringWindowToFront);
     throwIfAborted();
 
     await context.addInitScript(INIT_TRACKING_SCRIPT);
@@ -96,6 +110,7 @@ export async function captureWebsite({
       siteDir,
       targetUrl,
       userAgent,
+      deferRootLock: Boolean(headful && waitForManualStart),
       onLog,
       onProgress
     });
@@ -120,6 +135,7 @@ export async function captureWebsite({
 
     // If Visible Browser + manual trigger is enabled, pause here while interceptor stays live
     if (headful && waitForManualStart && typeof waitForManualTrigger === 'function') {
+      await bringWindowToFront?.();
       onStatus?.(
         'awaiting_manual_start',
         'Visible browser is open. Solve any CAPTCHA/login or wait for intro animations, then click "Start Capture Now".'
@@ -155,8 +171,11 @@ export async function captureWebsite({
         );
       });
       throwIfAborted();
-      interceptor.resetRootLockIfEmptyOrDifferent(page.url());
-      onLog?.('Manual capture trigger received. Proceeding with asset & scroll capture...');
+      manualTriggerUsed = true;
+      // Discard any pre-login/redirect HTML (e.g., /login) so we capture the live logged-in dashboard
+      interceptor.clearMainDocument();
+      startCaptureTimers();
+      onLog?.('Manual capture trigger received. Proceeding with live authenticated DOM & asset capture...');
     }
 
     onStatus?.('settling', 'Waiting for initial scripts, fonts, and WebGL assets...');
@@ -190,9 +209,9 @@ export async function captureWebsite({
     let htmlContent = mainDoc.html || '';
     const hydratedHtml = await page.content().catch(() => '');
 
-    // Never let prefetches overwrite locked root HTML; only fall back to page.content()
-    // if no root document HTML was captured or Snapshot Scrolled DOM was explicitly requested.
-    if (!htmlContent || snapshotDomFallback) {
+    // Never let prefetches overwrite locked root HTML; however, if the user manually triggered
+    // capture after logging in (or Snapshot Scrolled DOM was requested), always prefer the live hydrated DOM.
+    if (!htmlContent || snapshotDomFallback || manualTriggerUsed) {
       if (hydratedHtml) {
         htmlContent = hydratedHtml;
       }
@@ -223,8 +242,8 @@ export async function captureWebsite({
       stats
     };
   } finally {
-    clearTimeout(deadlineTimer);
-    clearTimeout(hardStopTimer);
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+    if (hardStopTimer) clearTimeout(hardStopTimer);
     signal?.removeEventListener('abort', onExternalAbort);
     if (context) await context.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});

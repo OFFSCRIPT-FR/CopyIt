@@ -18,7 +18,7 @@ await fsp.mkdir(TEMP_JOBS_DIR, { recursive: true });
 await fsp.mkdir(DATA_DIR, { recursive: true });
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
 const jobQueue = createJobQueue({ tempRoot: TEMP_JOBS_DIR, dataDir: DATA_DIR });
 
@@ -140,6 +140,67 @@ app.get('/api/jobs/:jobId/skill', async (req, res) => {
   return res.send(content);
 });
 
+app.put('/api/jobs/:jobId/skill', async (req, res) => {
+  const { content } = req.body || {};
+  if (typeof content !== 'string') {
+    return res.status(400).json({ error: 'Request body must include a string "content" field.' });
+  }
+  const result = await jobQueue.saveSkillMarkdown(req.params.jobId, content);
+  if (!result.ok) {
+    return res.status(result.statusCode || 400).json({ error: result.error });
+  }
+  return res.json(result);
+});
+
+app.get('/api/jobs/:jobId/fonts.css', async (req, res) => {
+  const job = jobQueue.getJob(req.params.jobId);
+  if (!job) {
+    res.setHeader('Content-Type', 'text/css; charset=utf-8');
+    return res.send('');
+  }
+  const baseDir = job.outputDir || job.jobDir;
+  const nextDir = job.nextDir || (baseDir ? path.join(baseDir, '2-nextjs-app') : null);
+  const globalsPath = nextDir ? path.join(nextDir, 'app', 'globals.css') : null;
+  let cssSource = '';
+  if (globalsPath && fs.existsSync(globalsPath)) {
+    cssSource = await fsp.readFile(globalsPath, 'utf8').catch(() => '');
+  } else {
+    cssSource = (await jobQueue.readSkillMarkdown(req.params.jobId)) || '';
+  }
+
+  const fontFaceBlocks = cssSource.match(/@font-face\s*\{[\s\S]*?\}/gi) || [];
+  const jobIdEnc = encodeURIComponent(req.params.jobId);
+  const rewritten = fontFaceBlocks
+    .map((block) =>
+      block
+        .replace(/url\(\s*(['"]?)\/fonts\/([^'")]+)\1\s*\)/gi, (_, q, file) => `url(${q}/api/jobs/${jobIdEnc}/font-file/${file}${q})`)
+        .replace(/url\(\s*(['"]?)\/_assets\/([^'")]+)\1\s*\)/gi, (_, q, rest) => `url(${q}/preview/${jobIdEnc}/_assets/${rest}${q})`)
+    )
+    .join('\n\n');
+
+  res.setHeader('Content-Type', 'text/css; charset=utf-8');
+  return res.send(rewritten);
+});
+
+app.get('/api/jobs/:jobId/font-file/:filename', (req, res) => {
+  const job = jobQueue.getJob(req.params.jobId);
+  if (!job) {
+    return res.status(404).end();
+  }
+  const baseDir = job.outputDir || job.jobDir;
+  const nextDir = job.nextDir || (baseDir ? path.join(baseDir, '2-nextjs-app') : null);
+  const fontsDir = nextDir ? path.join(nextDir, 'public', 'fonts') : null;
+  if (!fontsDir || !fs.existsSync(fontsDir)) {
+    return res.status(404).end();
+  }
+  const safeName = path.basename(req.params.filename || '');
+  const absPath = path.join(fontsDir, safeName);
+  if (!absPath.startsWith(path.resolve(fontsDir)) || !fs.existsSync(absPath)) {
+    return res.status(404).end();
+  }
+  return res.sendFile(absPath);
+});
+
 app.post('/api/jobs/:jobId/open-folder', async (req, res) => {
   const job = jobQueue.getJob(req.params.jobId);
   const targetDir = job?.outputDir || job?.jobDir;
@@ -206,6 +267,14 @@ app.post('/api/jobs/:jobId/start-capture', (req, res) => {
   const triggered = jobQueue.triggerManualStart(req.params.jobId);
   if (!triggered) {
     return res.status(409).json({ error: 'Job is not currently waiting for a manual trigger.' });
+  }
+  return res.json({ ok: true });
+});
+
+app.post('/api/jobs/:jobId/focus-browser', async (req, res) => {
+  const focused = await jobQueue.focusJobBrowser(req.params.jobId);
+  if (!focused) {
+    return res.status(409).json({ error: 'No active visible browser window for this job.' });
   }
   return res.json({ ok: true });
 });
