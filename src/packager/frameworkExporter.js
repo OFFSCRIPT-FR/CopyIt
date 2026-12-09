@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import postcss from 'postcss';
+import { routePathToAppSegments, routePathToStaticHtmlRel } from '../crawler/routeCrawler.js';
 import { rewriteHtml } from '../rewriter/htmlRewriter.js';
 
 const VOID_ELEMENTS = new Set([
@@ -632,7 +633,40 @@ function toSvgCamelCaseAttr(lowerKey) {
   return lowerKey.replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
 }
 
-function serializeAttributes(attribs, tagName, localPathToPublic, contextState, depth = 3, inSvg = false) {
+function resolveInternalRouteHref(rawHref, baseUrl, capturedRouteSet) {
+  if (!rawHref || typeof rawHref !== 'string' || !capturedRouteSet || capturedRouteSet.size <= 1) {
+    return null;
+  }
+  const trimmed = rawHref.trim();
+  if (!trimmed || trimmed.startsWith('#') || /^(?:javascript|mailto|tel|data|blob):/i.test(trimmed)) {
+    return null;
+  }
+
+  // Handle already-static-rewritten hrefs like ./pricing/index.html or ../index.html
+  if (/^\.{1,2}\/.*index\.html(?:#.*)?$/i.test(trimmed) || trimmed === './index.html') {
+    const [pathPart, hashPart] = trimmed.split('#');
+    const cleanRel = pathPart
+      .replace(/^(\.\.\/|\.\/)+/, '')
+      .replace(/\/?index\.html$/i, '');
+    const routeCandidate = cleanRel ? `/${cleanRel}` : '/';
+    if (capturedRouteSet.has(routeCandidate)) {
+      return hashPart ? `${routeCandidate}#${hashPart}` : routeCandidate;
+    }
+  }
+
+  try {
+    const base = baseUrl ? new URL(baseUrl) : null;
+    const parsed = base ? new URL(trimmed, base) : new URL(trimmed);
+    if (base && parsed.origin !== base.origin) return null;
+    const cleanPath = (parsed.pathname || '/').replace(/\/index\.html$/i, '').replace(/\/+$/, '') || '/';
+    if (capturedRouteSet.has(cleanPath)) {
+      return parsed.hash ? `${cleanPath}${parsed.hash}` : cleanPath;
+    }
+  } catch {}
+  return null;
+}
+
+function serializeAttributes(attribs, tagName, localPathToPublic, contextState, depth = 3, inSvg = false, hrefOverride = null) {
   const parts = [];
   const customSpread = {};
   for (const [rawKey, rawVal] of Object.entries(attribs || {})) {
@@ -669,7 +703,9 @@ function serializeAttributes(attribs, tagName, localPathToPublic, contextState, 
     if (!isValidJsxAttrName(jsxKey)) continue;
 
     let value = rawVal;
-    if (
+    if (lowerKey === 'href' && hrefOverride !== null) {
+      value = hrefOverride;
+    } else if (
       lowerKey === 'src' ||
       lowerKey === 'href' ||
       lowerKey === 'poster' ||
@@ -743,8 +779,21 @@ function convertNodeToFormattedJsx($, node, localPathToPublic, depth = 3, contex
   if (SKIPPED_BODY_TAGS.has(rawTagName)) return '';
 
   const nextInSvg = inSvg || rawTagName === 'svg';
-  const tagName = nextInSvg ? SVG_TAG_CASE_MAP[rawTagName] || rawTagName : rawTagName;
-  const attrs = serializeAttributes(node.attribs, rawTagName, localPathToPublic, contextState, depth, nextInSvg);
+  let tagName = nextInSvg ? SVG_TAG_CASE_MAP[rawTagName] || rawTagName : rawTagName;
+  let hrefOverride = null;
+  if (rawTagName === 'a' && !nextInSvg && node.attribs?.href && contextState?.capturedRouteSet?.size > 1) {
+    const internalRoute = resolveInternalRouteHref(
+      node.attribs.href,
+      contextState.baseUrl,
+      contextState.capturedRouteSet
+    );
+    if (internalRoute) {
+      tagName = 'Link';
+      hrefOverride = internalRoute;
+      contextState.usesNextLink = true;
+    }
+  }
+  const attrs = serializeAttributes(node.attribs, rawTagName, localPathToPublic, contextState, depth, nextInSvg, hrefOverride);
 
   if (rawTagName === 'style') {
     const css = $(node).html() || '';
@@ -1587,6 +1636,22 @@ async function extractMotionMechanics({ siteDir, collectedScripts = [], assetInv
   return findings;
 }
 
+function omitSharedComponentsFromTree(items, sharedNamesSet) {
+  if (!sharedNamesSet || sharedNamesSet.size === 0) return items;
+  const out = [];
+  for (const item of items) {
+    if (item.kind === 'component') {
+      if (!sharedNamesSet.has(item.compName)) out.push(item);
+    } else if (item.kind === 'wrapper') {
+      const children = omitSharedComponentsFromTree(item.children, sharedNamesSet);
+      if (children.length > 0) {
+        out.push({ ...item, children });
+      }
+    }
+  }
+  return out;
+}
+
 function buildSkillMarkdown({
   targetUrl,
   pageTitle,
@@ -1601,7 +1666,8 @@ function buildSkillMarkdown({
   scriptCount = 0,
   stylesheetCount = 0,
   assetInventory = null,
-  motionMechanics = []
+  motionMechanics = [],
+  routeBlueprints = []
 }) {
   const slug = String(host || 'site')
     .toLowerCase()
@@ -1702,6 +1768,33 @@ function buildSkillMarkdown({
     })
     .join('\n\n');
 
+  const routesMapBlock = routeBlueprints.length > 1
+    ? `\n### Captured Routes & App Router Map (${routeBlueprints.length} routes)\n| Route | Title | Static File | Next.js App Router | Components |\n| --- | --- | --- | --- | --- |\n${routeBlueprints
+        .map(
+          (r) =>
+            `| \`${r.routePath}\` | ${String(r.title || r.routePath).replace(/\|/g, '\\|')} | \`1-exact-static/${r.staticFile}\` | \`2-nextjs-app/${r.nextPageFile}\` | ${r.components.map((c) => `\`${c.name}\``).join(', ') || 'Shared layout'} |`
+        )
+        .join('\n')}\n`
+    : '';
+
+  const subRouteBlueprintsBlock = routeBlueprints.length > 1
+    ? '\n\n' +
+      routeBlueprints
+        .slice(1)
+        .map((r) => {
+          const compsMd = r.components.length > 0
+            ? r.components
+                .map((c) => {
+                  const snip = c.jsxSnippet ? `\n\`\`\`tsx\n${c.jsxSnippet}\n\`\`\`` : '';
+                  return `#### \`<${c.name} />\` — ${c.layoutPattern || c.summary}\n- **File:** \`2-nextjs-app/${c.fileRel}\`${snip}`;
+                })
+                .join('\n\n')
+            : '*(Uses shared layout shell)*';
+          return `### Sub-Route: \`${r.routePath}\` (${r.title || r.routePath})\n- **App Router File:** \`2-nextjs-app/${r.nextPageFile}\`\n\n${compsMd}`;
+        })
+        .join('\n\n')
+    : '';
+
   return `---
 name: ${slug}-design-system
 description: Deep architectural blueprint, exact asset map, CSS layout/animation snippets, and component structure extracted from ${pageTitle} (${targetUrl}).
@@ -1719,6 +1812,7 @@ Use this blueprint when building components, landing pages, or motion sequences 
 - **Directory Mapping:**
   - \`1-exact-static/\` — Pixel-exact offline mirror (\`index.html\`, \`_assets/\`, \`_clone/manifest.json\`).
   - \`2-nextjs-app/\` — Next.js App Router scaffold (\`app/globals.css\`, \`components/*.tsx\`, \`public/images/\`, \`public/fonts/\`, \`public/videos/\`, \`public/_assets/\`).
+${routesMapBlock}
 
 ### Images (\`2-nextjs-app/public/images/\` — ${imageCount} files)
 ${imageListMd}
@@ -1767,7 +1861,7 @@ ${jsMotionMd}
 
 ## 4. Section-by-Section Blueprint
 
-${sectionBlueprints}
+${sectionBlueprints}${subRouteBlueprintsBlock}
 
 ## 5. Ready-to-Use AI Agent Execution Instructions
 
@@ -1815,6 +1909,7 @@ export async function generateFrameworkExports({
   siteDir,
   targetUrl,
   hydratedHtml = '',
+  pages = null,
   manifest,
   onStatus,
   onLog
@@ -1957,11 +2052,23 @@ export async function generateFrameworkExports({
   });
 
   // Split body into semantic TypeScript components while keeping layout wrappers in app/page.tsx
+  const capturedPagesList = Array.isArray(pages) && pages.length > 0
+    ? pages
+    : [{ url: targetUrl, routePath: '/', label: 'Home', title: pageTitle }];
+  const capturedRouteSet = new Set(capturedPagesList.map((p) => p.routePath || '/'));
+  const isMultiRoute = capturedPagesList.length > 1;
+
   const pageTree = extractPageTree($componentDom);
   const usedNames = new Set(['RuntimeBoot']);
   const namingState = { hasHeader: false, hasHero: false, sectionIndex: 1 };
   const components = [];
-  const pageContextState = { needsCssPropertiesType: false, revealHiddenRoot: skippedNextRuntime, urlToPublic };
+  const pageContextState = {
+    needsCssPropertiesType: false,
+    revealHiddenRoot: skippedNextRuntime,
+    urlToPublic,
+    capturedRouteSet,
+    baseUrl: targetUrl
+  };
 
   async function processTreeNode(item) {
     if (item.kind === 'wrapper') {
@@ -1976,14 +2083,25 @@ export async function generateFrameworkExports({
 
     const node = item.node;
     const compName = deriveSemanticComponentName($componentDom, node, namingState, usedNames);
-    const contextState = { needsCssPropertiesType: false, revealHiddenRoot: skippedNextRuntime, urlToPublic };
+    const contextState = {
+      needsCssPropertiesType: false,
+      needsNextLink: false,
+      usesNextLink: false,
+      revealHiddenRoot: skippedNextRuntime,
+      urlToPublic,
+      capturedRouteSet,
+      baseUrl: targetUrl
+    };
     const jsxBody = convertNodeToFormattedJsx($componentDom, node, localPathToPublic, 3, contextState).trimEnd();
     if (!jsxBody) return null;
 
-    const typeImport = contextState.needsCssPropertiesType ? "import type { CSSProperties } from 'react';\n\n" : '';
+    const linkImport = contextState.usesNextLink ? "import Link from 'next/link';\n" : '';
+    const typeImport = contextState.needsCssPropertiesType ? "import type { CSSProperties } from 'react';\n" : '';
+    const headerImports = [linkImport, typeImport].filter(Boolean).join('');
+    const importSpacing = headerImports ? `${headerImports}\n` : '';
     const compSource = `'use client';
 
-${typeImport}export default function ${compName}() {
+${importSpacing}export default function ${compName}() {
   return (
     <>
 ${jsxBody}
@@ -2147,10 +2265,27 @@ export default nextConfig;
   const layoutHeadExtras = [headLinkElements, importMapElements, headShaderElements].filter(Boolean).join('\n');
   const layoutHeadBlock = layoutHeadExtras ? `\n${layoutHeadExtras}` : '';
 
+  // Lift shared <Header /> and <Footer /> into app/layout.tsx when multi-page crawl is active
+  const sharedHeaderComp = isMultiRoute ? components.find((c) => c.name === 'Header' || c.tag === 'header') : null;
+  const sharedFooterComp = isMultiRoute ? components.find((c) => c.name === 'Footer' || c.tag === 'footer') : null;
+  const sharedLayoutNames = new Set([sharedHeaderComp?.name, sharedFooterComp?.name].filter(Boolean));
+  const homeTree = sharedLayoutNames.size > 0
+    ? omitSharedComponentsFromTree(renderedTree, sharedLayoutNames)
+    : renderedTree;
+  const homePageComponents = components.filter((c) => !sharedLayoutNames.has(c.name));
+
+  const sharedLayoutImports = [
+    sharedHeaderComp ? `import ${sharedHeaderComp.name} from '../components/${sharedHeaderComp.name}';` : '',
+    sharedFooterComp ? `import ${sharedFooterComp.name} from '../components/${sharedFooterComp.name}';` : ''
+  ].filter(Boolean).join('\n');
+  const sharedLayoutImportBlock = sharedLayoutImports ? `\n${sharedLayoutImports}` : '';
+  const sharedHeaderTag = sharedHeaderComp ? `\n        <${sharedHeaderComp.name} />` : '';
+  const sharedFooterTag = sharedFooterComp ? `\n        <${sharedFooterComp.name} />` : '';
+
   const layoutTsx = `import type { Metadata } from 'next';
 import type { ${layoutReactTypes} } from 'react';
 import Script from 'next/script';
-import './globals.css';
+import './globals.css';${sharedLayoutImportBlock}
 
 export const metadata: Metadata = {
   title: ${JSON.stringify(pageTitle)},
@@ -2163,19 +2298,19 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <Script src="/_clone/runtime-interceptor.js" strategy="beforeInteractive" />${layoutHeadBlock}
       </head>
-      <body${bodyClassProp}${bodyStyleProp}${bodyDataProps}>
-        {children}
+      <body${bodyClassProp}${bodyStyleProp}${bodyDataProps}>${sharedHeaderTag}
+        {children}${sharedFooterTag}
       </body>
     </html>
   );
 }
 `;
 
-  const componentImports = components
+  const componentImports = homePageComponents
     .map((c) => `import ${c.name} from '../components/${c.name}';`)
     .join('\n');
 
-  const componentRenders = renderPageTreeJsx(renderedTree, 3);
+  const componentRenders = renderPageTreeJsx(homeTree, 3);
 
   const bootScriptsPayload = collectedScripts.map((s) => ({
     src: s.src || undefined,
@@ -2321,11 +2456,11 @@ export default function RuntimeBoot() {
 `;
 
   const pageCssImportLine = pageContextState.needsCssPropertiesType ? "import type { CSSProperties } from 'react';\n" : '';
+  const homeLinkImportLine = componentRenders.includes('<Link ') ? "import Link from 'next/link';\n" : '';
 
   const pageTsx = `'use client';
 
-${pageCssImportLine}${componentImports}
-import RuntimeBoot from '../components/RuntimeBoot';
+${homeLinkImportLine}${pageCssImportLine}${componentImports ? `${componentImports}\n` : ''}import RuntimeBoot from '../components/RuntimeBoot';
 
 export default function HomePage() {
   return (
@@ -2336,6 +2471,175 @@ ${componentRenders}
   );
 }
 `;
+
+  // Build additional Next.js App Router pages for multi-page crawls
+  const routeBlueprints = [
+    {
+      routePath: capturedPagesList[0]?.routePath || '/',
+      title: pageTitle,
+      label: capturedPagesList[0]?.label || 'Home',
+      staticFile: 'index.html',
+      nextPageFile: 'app/page.tsx',
+      components: components.map((c) => ({ ...c, fileRel: `components/${c.name}.tsx` }))
+    }
+  ];
+
+  const subRouteWriteJobs = [];
+  if (isMultiRoute) {
+    for (const subPage of capturedPagesList.slice(1)) {
+      const subStaticRel = routePathToStaticHtmlRel(subPage.routePath);
+      const subSegments = routePathToAppSegments(subPage.routePath);
+      if (subSegments.length === 0) continue;
+
+      const subStaticAbs = path.join(siteDir, subStaticRel);
+      let subRawHtml = subPage.htmlContent || '';
+      if (fs.existsSync(subStaticAbs)) {
+        subRawHtml = await fsp.readFile(subStaticAbs, 'utf8').catch(() => subRawHtml);
+      }
+      if (!subRawHtml || !subRawHtml.trim()) continue;
+
+      const $sub = cheerio.load(subRawHtml, { decodeEntities: false });
+      const subTitle = ($sub('head title').first().text() || subPage.title || subPage.routePath).trim();
+      const subTree = extractPageTree($sub);
+      const routeFolderName = subSegments.join('-');
+      const subCompDir = path.join(componentsDir, routeFolderName);
+      await fsp.mkdir(subCompDir, { recursive: true });
+
+      const subUsedNames = new Set(['RuntimeBoot']);
+      const subNamingState = { hasHeader: false, hasHero: false, sectionIndex: 1 };
+      const subComponents = [];
+      const subPageCtx = {
+        needsCssPropertiesType: false,
+        revealHiddenRoot: skippedNextRuntime,
+        urlToPublic,
+        capturedRouteSet,
+        baseUrl: subPage.url || targetUrl
+      };
+
+      const processSubNode = async (item) => {
+        if (item.kind === 'wrapper') {
+          const kids = [];
+          for (const ch of item.children) {
+            const b = await processSubNode(ch);
+            if (b) kids.push(b);
+          }
+          if (kids.length === 0) return null;
+          return { kind: 'wrapper', node: item.node, children: kids };
+        }
+
+        const node = item.node;
+        const rawTag = (node.name || 'div').toLowerCase();
+        // Skip header/footer on sub-routes when lifted into shared app/layout.tsx
+        if (sharedHeaderComp && rawTag === 'header') return null;
+        if (sharedFooterComp && rawTag === 'footer') return null;
+
+        const compName = deriveSemanticComponentName($sub, node, subNamingState, subUsedNames);
+        if (sharedHeaderComp && compName === 'Header') return null;
+        if (sharedFooterComp && compName === 'Footer') return null;
+
+        const ctx = {
+          needsCssPropertiesType: false,
+          usesNextLink: false,
+          revealHiddenRoot: skippedNextRuntime,
+          urlToPublic,
+          capturedRouteSet,
+          baseUrl: subPage.url || targetUrl
+        };
+        const jsxBody = convertNodeToFormattedJsx($sub, node, localPathToPublic, 3, ctx).trimEnd();
+        if (!jsxBody) return null;
+
+        const linkImport = ctx.usesNextLink ? "import Link from 'next/link';\n" : '';
+        const typeImport = ctx.needsCssPropertiesType ? "import type { CSSProperties } from 'react';\n" : '';
+        const headerImports = [linkImport, typeImport].filter(Boolean).join('');
+        const spacing = headerImports ? `${headerImports}\n` : '';
+        const compSource = `'use client';
+
+${spacing}export default function ${compName}() {
+  return (
+    <>
+${jsxBody}
+    </>
+  );
+}
+`;
+        await fsp.writeFile(path.join(subCompDir, `${compName}.tsx`), compSource, 'utf8');
+        const summary = node.attribs?.id
+          ? `#${node.attribs.id}`
+          : node.attribs?.class
+            ? `.${String(node.attribs.class).split(/\s+/)[0]}`
+            : 'Semantic section';
+        const jsxLines = jsxBody.split('\n').slice(0, 18);
+        let jsxSnippet = jsxLines.join('\n').trim();
+        if (jsxSnippet.length > 950) {
+          jsxSnippet = `${jsxSnippet.slice(0, 950)}\n  {/* ... */}`;
+        } else if (jsxBody.split('\n').length > 18) {
+          jsxSnippet = `${jsxSnippet}\n  {/* ... */}`;
+        }
+        subComponents.push({
+          name: compName,
+          tag: rawTag,
+          summary,
+          fileRel: `components/${routeFolderName}/${compName}.tsx`,
+          layoutPattern: inferComponentLayoutPattern(compName, rawTag, summary, jsxBody),
+          jsxSnippet
+        });
+        return { kind: 'component', compName };
+      };
+
+      const subRenderedTree = [];
+      for (const rootItem of subTree) {
+        const built = await processSubNode(rootItem);
+        if (built) subRenderedTree.push(built);
+      }
+
+      const relToRoot = '../'.repeat(subSegments.length + 1);
+      const subCompImports = subComponents
+        .map((c) => `import ${c.name} from '${relToRoot}components/${routeFolderName}/${c.name}';`)
+        .join('\n');
+      const subRenders = subRenderedTree
+        .map((it) => {
+          const renderSub = (item, depth = 3) => {
+            const indent = '  '.repeat(depth);
+            if (item.kind === 'component') return `${indent}<${item.compName} />`;
+            const rt = (item.node.name || 'div').toLowerCase();
+            const attrs = serializeAttributes(item.node.attribs, rt, localPathToPublic, subPageCtx, depth, false);
+            const inner = item.children.map((ch) => renderSub(ch, depth + 1)).join('\n');
+            return `${indent}<${rt}${attrs}>\n${inner}\n${indent}</${rt}>`;
+          };
+          return renderSub(it, 3);
+        })
+        .join('\n');
+
+      const subCssType = subPageCtx.needsCssPropertiesType ? "import type { CSSProperties } from 'react';\n" : '';
+      const subPageTsx = `'use client';
+
+${subCssType}${subCompImports ? `${subCompImports}\n` : ''}import RuntimeBoot from '${relToRoot}components/RuntimeBoot';
+
+export default function SubRoutePage() {
+  return (
+    <>
+${subRenders || '      <main />'}
+      <RuntimeBoot />
+    </>
+  );
+}
+`;
+
+      const subAppDir = path.join(appDir, ...subSegments);
+      await fsp.mkdir(subAppDir, { recursive: true });
+      subRouteWriteJobs.push(fsp.writeFile(path.join(subAppDir, 'page.tsx'), subPageTsx, 'utf8'));
+
+      const nextPageRel = `app/${subSegments.join('/')}/page.tsx`;
+      routeBlueprints.push({
+        routePath: subPage.routePath,
+        title: subTitle,
+        label: subPage.label || subPage.routePath,
+        staticFile: subStaticRel,
+        nextPageFile: nextPageRel,
+        components: subComponents
+      });
+    }
+  }
 
   const customElementsDts = `export {};
 
@@ -2382,7 +2686,8 @@ declare module 'react' {
     scriptCount,
     stylesheetCount,
     assetInventory,
-    motionMechanics
+    motionMechanics,
+    routeBlueprints
   });
   const nextReadmeMd = buildNextReadme({ targetUrl });
 
@@ -2420,6 +2725,7 @@ Read [\`2-nextjs-app/TOUR.md\`](./2-nextjs-app/TOUR.md) for the design token & c
 
   await Promise.all([
     ...copyJobs,
+    ...subRouteWriteJobs,
     fsp.writeFile(path.join(nextDir, 'package.json'), JSON.stringify(pkgJson, null, 2), 'utf8'),
     fsp.writeFile(path.join(nextDir, 'tsconfig.json'), JSON.stringify(tsConfig, null, 2), 'utf8'),
     fsp.writeFile(path.join(nextDir, 'next.config.mjs'), nextConfig, 'utf8'),
@@ -2435,8 +2741,17 @@ Read [\`2-nextjs-app/TOUR.md\`](./2-nextjs-app/TOUR.md) for the design token & c
     fsp.writeFile(instructionsPath, rootAgentInstructions, 'utf8')
   ]);
 
+  const capturedRoutesSummary = routeBlueprints.map((r) => ({
+    routePath: r.routePath,
+    title: r.title,
+    label: r.label,
+    staticFile: r.staticFile,
+    nextPageFile: r.nextPageFile,
+    componentCount: r.components.length
+  }));
+
   onLog?.(
-    `Next.js App Router scaffold ready (${components.length} TSX components, ${imageCount} images, ${fontCount} fonts, SKILL.md, TOUR.md, CLAUDE.md).`
+    `Next.js App Router scaffold ready (${capturedRoutesSummary.length} route(s), ${components.length} home TSX components, ${imageCount} images, ${fontCount} fonts, SKILL.md, TOUR.md, CLAUDE.md).`
   );
 
   return {
@@ -2445,6 +2760,7 @@ Read [\`2-nextjs-app/TOUR.md\`](./2-nextjs-app/TOUR.md) for the design token & c
     skillPath,
     skillMarkdown: skillMd,
     componentCount: components.length,
+    capturedRoutes: capturedRoutesSummary,
     title: pageTitle,
     host,
     detectedTech: stack,

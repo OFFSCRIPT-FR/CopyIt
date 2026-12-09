@@ -24,7 +24,15 @@
 
 ---
 
-## Quick Start
+## Download for Windows (`.exe`)
+
+No Node.js, Git, or terminal setup required—100% of compute runs locally on your PC using your installed Google Chrome or Microsoft Edge:
+
+- **[Download `CopyIt-Setup.exe` (Windows x64)](https://github.com/OFFSCRIPT-FR/CopyIt-/releases/latest)** — Official NSIS installer with custom save directory, instant splash screen, Skill Studio, and zero Chromium downloads.
+
+---
+
+## Quick Start (Developer / Source)
 
 ### Prerequisites
 - **Node.js** `>= 18.0.0`

@@ -115,6 +115,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
           zipBytes: item.zipBytes || 0,
           diskBytes: item.diskBytes || (item.totalBytes || 0) + (item.zipBytes || 0),
           detectedTech: Array.isArray(item.detectedTech) ? item.detectedTech : [],
+          capturedRoutes: Array.isArray(item.capturedRoutes) ? item.capturedRoutes : [],
           designTokens: item.designTokens || { colors: [], fonts: [], borderRadii: [], cssVars: [] },
           logs: recordLogs,
           outputDir,
@@ -142,6 +143,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
           zipSize: record.zipBytes,
           diskBytes: record.diskBytes,
           detectedTech: record.detectedTech,
+          capturedRoutes: record.capturedRoutes,
           designTokens: record.designTokens,
           error: null,
           logs: recordLogs,
@@ -198,6 +200,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
       zipBytes: job.zipSize,
       diskBytes: job.diskBytes || 0,
       detectedTech: job.detectedTech || [],
+      capturedRoutes: job.capturedRoutes || [],
       designTokens: job.designTokens || { colors: [], fonts: [], borderRadii: [], cssVars: [] },
       outputDir: job.outputDir || job.jobDir,
       hasSkill: Boolean(job.skillPath && fs.existsSync(job.skillPath)),
@@ -286,6 +289,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
         siteDir: job.siteDir,
         htmlContent: captureResult.htmlContent,
         baseUrl: captureResult.baseUrl,
+        pages: captureResult.pages,
         manifest: captureResult.manifest,
         onStatus: (status, msg) => setStatus(job, status, msg),
         onLog: (line) => appendLog(job, line)
@@ -305,6 +309,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
         siteDir: job.siteDir,
         targetUrl: captureResult.baseUrl,
         hydratedHtml: captureResult.hydratedHtml,
+        pages: captureResult.pages,
         manifest: captureResult.manifest,
         onStatus: (status, msg) => setStatus(job, status, msg),
         onLog: (line) => appendLog(job, line)
@@ -327,6 +332,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
       job.nextDir = exportResult.nextDir;
       job.skillPath = exportResult.skillPath;
       job.detectedTech = exportResult.detectedTech || [];
+      job.capturedRoutes = exportResult.capturedRoutes || [];
       job.designTokens = exportResult.designTokens || { colors: [], fonts: [], borderRadii: [], cssVars: [] };
       job.outputDir = job.jobDir;
       job.diskBytes = (await getDirectoryBytes(job.jobDir)) || job.totalBytes + zipSize;
@@ -343,6 +349,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
         zipBytes: job.zipSize,
         diskBytes: job.diskBytes,
         detectedTech: job.detectedTech,
+        capturedRoutes: job.capturedRoutes,
         designTokens: job.designTokens,
         logs: [...job.logs],
         outputDir: job.jobDir,
@@ -402,6 +409,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
       zipSize: 0,
       diskBytes: 0,
       detectedTech: [],
+      capturedRoutes: [],
       designTokens: { colors: [], fonts: [], borderRadii: [], cssVars: [] },
       error: null,
       logs: [],
@@ -414,7 +422,8 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
         headful: Boolean(options.headful),
         waitForManualStart: Boolean(options.headful && options.waitForManualStart),
         scrollStepDelayMs: Number(options.scrollStepDelayMs) || 450,
-        snapshotDomFallback: Boolean(options.snapshotDomFallback)
+        snapshotDomFallback: Boolean(options.snapshotDomFallback),
+        maxPages: Math.max(1, Math.min(5, Number(options.maxPages) || 1))
       }
     };
 

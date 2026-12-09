@@ -1,12 +1,14 @@
 {
   "name": "copyit",
-  "version": "1.0.0",
-  "description": "Zero-budget local pixel-exact website cloner with WebGL, Three.js, GSAP, and media capture",
+  "version": "1.2.0",
+  "description": "Zero-budget local pixel-exact website cloner with WebGL, Three.js, GSAP, multi-page Next.js export, and Skill Studio",
   "type": "module",
-  "main": "src/server/index.js",
+  "main": "electron/main.js",
   "scripts": {
     "start": "node src/server/index.js",
     "dev": "node --watch src/server/index.js",
+    "desktop": "electron electron/main.js",
+    "build:win": "electron-builder --win nsis --x64 --publish never",
     "install:browsers": "npx playwright install chromium"
   },
   "engines": {
@@ -16,7 +18,47 @@
     "archiver": "^7.0.1",
     "cheerio": "^1.0.0",
     "express": "^4.21.1",
-    "playwright": "^1.49.0",
+    "playwright-core": "^1.49.0",
     "postcss": "^8.4.49"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.offscript.copyit",
+    "productName": "CopyIt",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "public/**/*",
+      "build/icon.ico",
+      "package.json",
+      "!data/**",
+      "!temp/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "shortcutName": "CopyIt",
+      "artifactName": "CopyIt-Setup.exe"
+    }
   }
 }

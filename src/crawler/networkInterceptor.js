@@ -38,13 +38,21 @@ export function createNetworkInterceptor({
   const streamingUrls = new Set();
   const pendingNetworkRequests = new Set();
 
-  const targetPathname = (() => {
+  let targetPathname = (() => {
     try {
       return normalizePathname(new URL(targetUrl).pathname);
     } catch {
       return '/';
     }
   })();
+
+  function setTargetUrl(nextUrl) {
+    try {
+      targetPathname = normalizePathname(new URL(nextUrl).pathname);
+    } catch {
+      targetPathname = '/';
+    }
+  }
 
   let mainDocument = {
     url: null,
@@ -390,6 +398,7 @@ export function createNetworkInterceptor({
     downloadDiscoveredUrls,
     resetRootLockIfEmptyOrDifferent,
     clearMainDocument,
+    setTargetUrl,
     getPendingRequestCount: () => pendingNetworkRequests.size,
     getMainDocument: () => mainDocument,
     getManifest: () => manifest,

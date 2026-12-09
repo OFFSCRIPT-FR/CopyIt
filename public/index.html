@@ -11,6 +11,35 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <!-- Native Electron Desktop Titlebar (visible only inside CopyIt Desktop) -->
+  <div class="desktop-titlebar hidden" id="desktop-titlebar">
+    <div class="desktop-titlebar-left">
+      <span class="desktop-title-logo" aria-hidden="true">
+        <img src="./logo.png" alt="CopyIt" width="16" height="16" />
+      </span>
+      <span class="desktop-title-name">CopyIt</span>
+      <span class="desktop-version-pill tabular-nums" id="desktop-version-badge">v1.0.0</span>
+    </div>
+    <div class="desktop-titlebar-controls">
+      <button type="button" class="win-ctrl-btn" id="btn-win-min" aria-label="Minimize window" title="Minimize">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3">
+          <line x1="1" y1="5" x2="9" y2="5" />
+        </svg>
+      </button>
+      <button type="button" class="win-ctrl-btn" id="btn-win-max" aria-label="Maximize window" title="Maximize">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2">
+          <rect x="1.5" y="1.5" width="7" height="7" />
+        </svg>
+      </button>
+      <button type="button" class="win-ctrl-btn win-ctrl-close" id="btn-win-close" aria-label="Close window" title="Close">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3">
+          <line x1="1.5" y1="1.5" x2="8.5" y2="8.5" />
+          <line x1="8.5" y1="1.5" x2="1.5" y2="8.5" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
   <div class="app-shell" id="app-shell">
     <!-- Unified Dub-Style Left Navigation Sidebar (256px) -->
     <aside class="sidebar" id="sidebar" aria-label="Workspace Navigation">
@@ -280,6 +309,21 @@
                     </button>
                     <button type="button" class="preset-pill" data-preset="auth-dashboard" role="radio" aria-checked="false" title="Opens visible Chromium with persistent cookies and pauses so you can log in before capturing">
                       Dashboard / Logged-In
+                    </button>
+                  </div>
+                </div>
+
+                <div class="preset-group" role="radiogroup" aria-label="Page Crawl Depth">
+                  <span class="meta-label">Page Depth</span>
+                  <div class="preset-pills" id="depth-pills">
+                    <button type="button" class="preset-pill depth-pill is-active" data-max-pages="1" role="radio" aria-checked="true">
+                      Single Page (1)
+                    </button>
+                    <button type="button" class="preset-pill depth-pill" data-max-pages="3" role="radio" aria-checked="false">
+                      Multi-Page (3)
+                    </button>
+                    <button type="button" class="preset-pill depth-pill" data-max-pages="5" role="radio" aria-checked="false">
+                      Full Nav (5)
                     </button>
                   </div>
                 </div>
@@ -577,6 +621,18 @@
           </div>
 
           <div class="inspector-stack">
+            <!-- Captured Routes Map -->
+            <div class="panel routes-panel hidden" id="comp-routes-panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">Captured Routes</h3>
+                  <span class="panel-subtitle">Next.js App Router pages &amp; shared Header/Footer layout</span>
+                </div>
+                <span class="count-badge tabular-nums" id="comp-routes-count">1 route</span>
+              </div>
+              <div class="routes-list" id="comp-routes-list"></div>
+            </div>
+
             <!-- Website-as-a-Skill Showcase -->
             <div class="panel skill-panel">
               <div class="panel-header">
@@ -769,7 +825,7 @@
 
       <!-- Subtle Footer Notice -->
       <footer class="app-footer">
-        <p>CopyIt Web Studio — Intended strictly for educational study, design-system analysis, and local prototyping. Respect original creators and trademarks.</p>
+        <p>CopyIt Web Studio — Intended strictly for educational study, design-system analysis, and local prototyping. Respect original creators and trademarks. · <button type="button" class="btn-footer-link" id="btn-replay-onboarding">Replay Intro</button></p>
       </footer>
     </div>
   </div>
@@ -808,6 +864,86 @@
             <span class="log-tag">DONE</span>
             <span class="log-msg">Bundle ready for download.</span>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-Run 3-Step Desktop Onboarding Overlay -->
+  <div class="glass-modal-backdrop hidden" id="onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onboarding-title" aria-hidden="true">
+    <div class="glass-modal onboarding-modal">
+      <div class="onboarding-header">
+        <div class="onboarding-brand">
+          <span class="brand-mark" aria-hidden="true">
+            <img src="./logo.png" alt="CopyIt Logo" width="20" height="20" />
+          </span>
+          <div>
+            <h3 class="onboarding-title" id="onboarding-title">CopyIt Desktop</h3>
+            <span class="onboarding-sub">3-Step Local Workstation Setup</span>
+          </div>
+        </div>
+        <div class="onboarding-steps-dots" id="onboarding-step-dots" aria-label="Onboarding Steps">
+          <span class="ob-dot is-active" data-ob-dot="1">1</span>
+          <span class="ob-line" aria-hidden="true"></span>
+          <span class="ob-dot" data-ob-dot="2">2</span>
+          <span class="ob-line" aria-hidden="true"></span>
+          <span class="ob-dot" data-ob-dot="3">3</span>
+        </div>
+      </div>
+
+      <div class="onboarding-body">
+        <!-- Step 1: Welcome -->
+        <div class="ob-pane" id="ob-step-1">
+          <span class="ob-eyebrow">Step 1 of 3 · Welcome</span>
+          <h2 class="ob-heading">Welcome to CopyIt Desktop — 100% Local Compute, Zero Cloud Limits.</h2>
+          <p class="ob-copy">Mirror any website or authenticated dashboard directly on your PC, inspect extracted design systems, and edit portable <code>SKILL.md</code> blueprints with zero subscriptions.</p>
+          <div class="ob-feature-grid">
+            <div class="ob-feature-card">
+              <strong>Dual-Folder Export</strong>
+              <span><code>1-exact-static/</code> + TypeScript Next.js App Router scaffold.</span>
+            </div>
+            <div class="ob-feature-card">
+              <strong>Full-Screen Skill Studio</strong>
+              <span>Live rendered blueprint, raw <code>.md</code> editor, and Split View.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Local Engine Check -->
+        <div class="ob-pane hidden" id="ob-step-2">
+          <span class="ob-eyebrow">Step 2 of 3 · Local Browser Engine</span>
+          <h2 class="ob-heading">Zero-Download Browser Detection</h2>
+          <p class="ob-copy">CopyIt uses the Chromium browser already installed on your PC—no 150 MB Chromium download required.</p>
+          <div class="ob-status-card" id="ob-browser-card">
+            <div class="ob-status-badge" id="ob-browser-badge">Checking...</div>
+            <div class="ob-status-meta">
+              <strong id="ob-browser-name">Scanning local system browsers...</strong>
+              <span id="ob-browser-detail">Checking Google Chrome, Microsoft Edge, and local Chromium</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 3: Storage & Launch -->
+        <div class="ob-pane hidden" id="ob-step-3">
+          <span class="ob-eyebrow">Step 3 of 3 · Local Archive Folder</span>
+          <h2 class="ob-heading">Choose Where Your Clones Live</h2>
+          <p class="ob-copy">All captured sites, <code>.zip</code> archives, and saved login profiles are stored safely in your local directory.</p>
+          <div class="ob-folder-card">
+            <div class="ob-folder-path-wrap">
+              <span class="ob-folder-label">Save Directory</span>
+              <code class="ob-folder-path" id="ob-data-dir">Loading...</code>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ob-change-folder">Change Folder</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="onboarding-footer">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-ob-skip">Skip</button>
+        <div class="onboarding-nav-btns">
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-ob-prev">Back</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-ob-next">Next Step</button>
+          <button type="button" class="btn btn-primary btn-sm hidden" id="btn-ob-launch">Launch Workstation →</button>
         </div>
       </div>
     </div>

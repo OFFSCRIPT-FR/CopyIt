@@ -1,6 +1,7 @@
 import { launchCaptureBrowser } from './browserLauncher.js';
 import { INIT_TRACKING_SCRIPT } from './initHooks.js';
 import { createNetworkInterceptor } from './networkInterceptor.js';
+import { crawlDiscoveredRoutes, normalizeRoutePath } from './routeCrawler.js';
 import {
   collectDomDiscoveredUrls,
   performHoverSweep,
@@ -36,6 +37,7 @@ export async function captureWebsite({
     scrollStepDelayMs = 450,
     timeoutMs = 180_000,
     snapshotDomFallback = false,
+    maxPages = 1,
     persistentProfileDir = null
   } = options;
 
@@ -226,10 +228,39 @@ export async function captureWebsite({
     }
 
     const resolvedBaseUrl = mainDoc.url || finalUrl;
+    const primaryTitle = await page.title().catch(() => '');
+    const primaryRoutePath = normalizeRoutePath(resolvedBaseUrl) || '/';
+
+    // Multi-page route crawl (if maxPages > 1)
+    const subPages = await crawlDiscoveredRoutes({
+      page,
+      interceptor,
+      primaryUrl: resolvedBaseUrl,
+      maxPages,
+      scrollStepDelayMs,
+      snapshotDomFallback,
+      onStatus,
+      onLog,
+      throwIfAborted
+    });
+
+    const pages = [
+      {
+        url: resolvedBaseUrl,
+        routePath: primaryRoutePath,
+        label: 'Home',
+        title: primaryTitle || 'Home',
+        htmlContent,
+        hydratedHtml
+      },
+      ...subPages
+    ];
+
+    const finalStats = interceptor.getStats();
 
     onLog?.(
-      `Browser capture complete. Captured ${stats.assetCount} assets (${(
-        stats.totalBytes /
+      `Browser capture complete (${pages.length} page${pages.length === 1 ? '' : 's'}). Captured ${finalStats.assetCount} assets (${(
+        finalStats.totalBytes /
         (1024 * 1024)
       ).toFixed(2)} MB). Closing browser to free RAM...`
     );
@@ -238,8 +269,9 @@ export async function captureWebsite({
       htmlContent,
       hydratedHtml,
       baseUrl: resolvedBaseUrl,
+      pages,
       manifest: interceptor.getManifest(),
-      stats
+      stats: finalStats
     };
   } finally {
     if (deadlineTimer) clearTimeout(deadlineTimer);

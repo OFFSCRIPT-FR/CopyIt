@@ -1,9 +1,95 @@
 import { execFile } from 'node:child_process';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
-import { chromium } from 'playwright';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
 
 const DESKTOP_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function getBrowserCandidatePaths() {
+  const localAppData = process.env.LOCALAPPDATA || '';
+  const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
+  const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+
+  if (process.platform === 'win32') {
+    return {
+      chrome: [
+        path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(programFilesX86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        localAppData ? path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') : ''
+      ].filter(Boolean),
+      msedge: [
+        path.join(programFilesX86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(programFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        localAppData ? path.join(localAppData, 'Microsoft', 'Edge', 'Application', 'msedge.exe') : ''
+      ].filter(Boolean)
+    };
+  }
+
+  if (process.platform === 'darwin') {
+    return {
+      chrome: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+      msedge: ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+    };
+  }
+
+  return {
+    chrome: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'],
+    msedge: ['/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable']
+  };
+}
+
+/**
+ * Detects a local Chromium-based browser on the user's PC with zero Playwright download:
+ * 1. Google Chrome (channel: 'chrome')
+ * 2. Microsoft Edge (channel: 'msedge')
+ * 3. Local Playwright Chromium (developer fallback)
+ */
+export function detectAvailableBrowser() {
+  const candidates = getBrowserCandidatePaths();
+
+  for (const exe of candidates.chrome) {
+    if (exe && fsSync.existsSync(exe)) {
+      return {
+        found: true,
+        name: 'Google Chrome',
+        channel: 'chrome',
+        executablePath: exe
+      };
+    }
+  }
+
+  for (const exe of candidates.msedge) {
+    if (exe && fsSync.existsSync(exe)) {
+      return {
+        found: true,
+        name: 'Microsoft Edge',
+        channel: 'msedge',
+        executablePath: exe
+      };
+    }
+  }
+
+  try {
+    const pwExe = chromium.executablePath();
+    if (pwExe && fsSync.existsSync(pwExe)) {
+      return {
+        found: true,
+        name: 'Playwright Chromium',
+        channel: null,
+        executablePath: pwExe
+      };
+    }
+  } catch {}
+
+  return {
+    found: false,
+    name: null,
+    channel: null,
+    executablePath: null
+  };
+}
 
 export function focusPlaywrightWindowOnWindows() {
   if (process.platform !== 'win32') return Promise.resolve(false);
@@ -36,7 +122,7 @@ export function focusPlaywrightWindowOnWindows() {
     '  }',
     '}',
     '"@',
-    '$procs = Get-CimInstance Win32_Process -Filter "Name=\'chrome.exe\' OR Name=\'chromium.exe\'" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -like "*ms-playwright*" }',
+    '$procs = Get-CimInstance Win32_Process -Filter "Name=\'chrome.exe\' OR Name=\'msedge.exe\' OR Name=\'chromium.exe\'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*--remote-debugging-pipe*" -or $_.ExecutablePath -like "*ms-playwright*" }',
     '$set = New-Object "System.Collections.Generic.HashSet[uint32]"',
     'foreach ($p in $procs) { [void]$set.Add([uint32]$p.ProcessId) }',
     'if ($set.Count -gt 0) { [CopyItWinFocus]::FocusPids($set) }'
@@ -100,20 +186,31 @@ export async function launchCaptureBrowser({ headful = false, persistentProfileD
   let context = null;
   let page = null;
 
+  const detected = detectAvailableBrowser();
+  if (!detected.found) {
+    throw new Error('No Chromium browser found on this PC. Please install Google Chrome or Microsoft Edge.');
+  }
+
+  const launchConfig = {
+    headless: !headful,
+    args
+  };
+  if (detected.channel) {
+    launchConfig.channel = detected.channel;
+  } else if (detected.executablePath) {
+    launchConfig.executablePath = detected.executablePath;
+  }
+
   if (persistentProfileDir) {
     await fs.mkdir(persistentProfileDir, { recursive: true });
     context = await chromium.launchPersistentContext(persistentProfileDir, {
-      headless: !headful,
-      args,
+      ...launchConfig,
       ...contextOptions
     });
     browser = context.browser();
     page = context.pages()[0] || (await context.newPage());
   } else {
-    browser = await chromium.launch({
-      headless: !headful,
-      args
-    });
+    browser = await chromium.launch(launchConfig);
     context = await browser.newContext(contextOptions);
     page = await context.newPage();
   }

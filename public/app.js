@@ -45,6 +45,7 @@ const STATUS_STAGE_MAP = {
   scrolling: { step: 2, pct: 54, state: 'running', badge: 'Scrolling & Sweeping' },
   hover_sweep: { step: 3, pct: 66, state: 'running', badge: 'Scrolling & Sweeping' },
   sweeping_dom: { step: 3, pct: 74, state: 'running', badge: 'Intercepting Assets' },
+  crawling_routes: { step: 3, pct: 78, state: 'running', badge: 'Crawling Routes' },
   rewriting: { step: 3, pct: 82, state: 'running', badge: 'Mirroring Assets' },
   scaffolding_nextjs: { step: 4, pct: 90, state: 'running', badge: 'Building Archive' },
   zipping: { step: 4, pct: 96, state: 'running', badge: 'Building Archive' },
@@ -56,6 +57,7 @@ const STATUS_STAGE_MAP = {
 const state = {
   view: 'capture',
   preset: 'standard',
+  maxPages: 1,
   scrollDelayMs: 450,
   activeJobId: null,
   activeJob: null,
@@ -120,7 +122,8 @@ const el = {
   urlInput: document.getElementById('url-input'),
   btnClearUrl: document.getElementById('btn-clear-url'),
   btnStartClone: document.getElementById('btn-start-clone'),
-  presetPills: document.querySelectorAll('.preset-pill'),
+  presetPills: document.querySelectorAll('.preset-pill[data-preset]'),
+  depthPills: document.querySelectorAll('.depth-pill[data-max-pages]'),
   sampleChips: document.querySelectorAll('.sample-chip'),
   btnAdvancedToggle: document.getElementById('btn-advanced-toggle'),
   advancedPanel: document.getElementById('advanced-panel'),
@@ -173,6 +176,9 @@ const el = {
   compAssets: document.getElementById('comp-assets'),
   compSize: document.getElementById('comp-size'),
   compZipSize: document.getElementById('comp-zip-size'),
+  compRoutesPanel: document.getElementById('comp-routes-panel'),
+  compRoutesCount: document.getElementById('comp-routes-count'),
+  compRoutesList: document.getElementById('comp-routes-list'),
   actDownload: document.getElementById('act-download'),
   actPreview: document.getElementById('act-preview'),
   actFolder: document.getElementById('act-folder'),
@@ -217,6 +223,28 @@ const el = {
   compTerminalLog: document.getElementById('comp-terminal-log'),
   btnModalCopyLogs: document.getElementById('btn-modal-copy-logs'),
   btnCloseLogsModal: document.getElementById('btn-close-logs-modal'),
+
+  // Desktop Titlebar & 3-Step Onboarding
+  desktopTitlebar: document.getElementById('desktop-titlebar'),
+  desktopVersionBadge: document.getElementById('desktop-version-badge'),
+  btnWinMin: document.getElementById('btn-win-min'),
+  btnWinMax: document.getElementById('btn-win-max'),
+  btnWinClose: document.getElementById('btn-win-close'),
+  btnReplayOnboarding: document.getElementById('btn-replay-onboarding'),
+  onboardingModal: document.getElementById('onboarding-modal'),
+  obStepDots: document.querySelectorAll('[data-ob-dot]'),
+  obStep1: document.getElementById('ob-step-1'),
+  obStep2: document.getElementById('ob-step-2'),
+  obStep3: document.getElementById('ob-step-3'),
+  obBrowserBadge: document.getElementById('ob-browser-badge'),
+  obBrowserName: document.getElementById('ob-browser-name'),
+  obBrowserDetail: document.getElementById('ob-browser-detail'),
+  obDataDir: document.getElementById('ob-data-dir'),
+  btnObChangeFolder: document.getElementById('btn-ob-change-folder'),
+  btnObSkip: document.getElementById('btn-ob-skip'),
+  btnObPrev: document.getElementById('btn-ob-prev'),
+  btnObNext: document.getElementById('btn-ob-next'),
+  btnObLaunch: document.getElementById('btn-ob-launch'),
 
   toastRegion: document.getElementById('toast-region')
 };
@@ -390,6 +418,16 @@ function updateAdvancedSummary() {
   const mode = el.optHeadful.checked ? 'Headful' : 'Headless';
   const trigger = el.optHeadful.checked && el.optManualTrigger.checked ? 'Manual Trigger' : 'Auto';
   el.advancedSummary.textContent = `${mode} · ${trigger} · ${state.scrollDelayMs}ms`;
+}
+
+function selectMaxPages(count) {
+  const num = Math.max(1, Math.min(5, Number(count) || 1));
+  state.maxPages = num;
+  el.depthPills.forEach((pill) => {
+    const active = Number(pill.dataset.maxPages) === num;
+    pill.classList.toggle('is-active', active);
+    pill.setAttribute('aria-checked', String(active));
+  });
 }
 
 function selectPreset(presetKey, applySettings = true) {
@@ -1239,6 +1277,35 @@ function populateCompleteScreen(job) {
   const skillHref = `/api/jobs/${encodeURIComponent(jobId)}/skill`;
   el.btnDownloadSkill.href = skillHref;
   el.btnStudioDownload.href = skillHref;
+
+  const routes = Array.isArray(job.capturedRoutes) ? job.capturedRoutes : [];
+  if (el.compRoutesPanel && el.compRoutesList && el.compRoutesCount) {
+    if (routes.length > 0) {
+      el.compRoutesPanel.classList.remove('hidden');
+      el.compRoutesCount.textContent = `${routes.length} ${routes.length === 1 ? 'route' : 'routes'}`;
+      el.compRoutesList.innerHTML = routes
+        .map((r) => {
+          const rPath = r.routePath || '/';
+          const previewHref = rPath === '/'
+            ? `/preview/${encodeURIComponent(jobId)}/`
+            : `/preview/${encodeURIComponent(jobId)}/${rPath.replace(/^\/+/, '')}/`;
+          return `
+            <div class="route-row">
+              <div class="route-row-left">
+                <span class="route-path-pill">${escapeHtml(rPath)}</span>
+                <span class="route-title-text">${escapeHtml(r.title || r.label || rPath)}</span>
+                <span class="route-file-meta">${escapeHtml(r.nextPageFile || 'app/page.tsx')}</span>
+              </div>
+              <a class="btn btn-secondary btn-xs" href="${escapeHtml(previewHref)}" target="_blank" rel="noopener noreferrer">Open Route</a>
+            </div>
+          `;
+        })
+        .join('');
+    } else {
+      el.compRoutesPanel.classList.add('hidden');
+      el.compRoutesList.innerHTML = '';
+    }
+  }
 }
 
 function openJob(job) {
@@ -1334,6 +1401,14 @@ function connectEventStream(jobId) {
       fetchJobDetail(jobId);
       loadHistory();
 
+      if (window.copyitDesktop?.notify) {
+        const domain = extractDomain(completedJob.url || '');
+        window.copyitDesktop.notify({
+          title: 'CopyIt — Clone Complete',
+          body: `${domain} (${snap.assetCount || 0} assets) is ready in your workstation.`
+        });
+      }
+
       setTimeout(() => {
         if (state.activeJobId === jobId) {
           switchView('complete');
@@ -1395,7 +1470,8 @@ async function startClone(urlOverride = null) {
     headful: el.optHeadful.checked,
     waitForManualStart: el.optHeadful.checked && el.optManualTrigger.checked,
     scrollStepDelayMs: state.scrollDelayMs,
-    snapshotDomFallback: el.optSnapshotDom.checked
+    snapshotDomFallback: el.optSnapshotDom.checked,
+    maxPages: state.maxPages || 1
   };
 
   el.btnStartClone.disabled = true;
@@ -1693,6 +1769,10 @@ function init() {
     pill.addEventListener('click', () => selectPreset(pill.dataset.preset, true));
   });
 
+  el.depthPills.forEach((pill) => {
+    pill.addEventListener('click', () => selectMaxPages(pill.dataset.maxPages));
+  });
+
   el.sampleChips.forEach((chip) => {
     chip.addEventListener('click', () => {
       el.urlInput.value = chip.dataset.url;
@@ -1778,7 +1858,123 @@ function init() {
     if (e.target === el.logsModal) closeLogsModal();
   });
 
+let onboardingStep = 1;
+
+async function refreshSystemStatusForOnboarding() {
+  try {
+    const res = await fetch('/api/system/status');
+    if (!res.ok) throw new Error('Status unavailable');
+    const info = await res.json();
+    if (el.desktopVersionBadge && info.appVersion) {
+      el.desktopVersionBadge.textContent = `v${info.appVersion}`;
+    }
+    if (el.obDataDir && info.dataDir) {
+      el.obDataDir.textContent = info.dataDir;
+    }
+    if (el.obBrowserBadge && el.obBrowserName && el.obBrowserDetail) {
+      if (info.browserFound) {
+        el.obBrowserBadge.textContent = 'Verified';
+        el.obBrowserBadge.className = 'ob-status-badge is-ok';
+        el.obBrowserName.textContent = `${info.browserName} Ready`;
+        el.obBrowserDetail.textContent = `Detected local ${info.browserName} (${info.browserChannel || 'local'}) — zero downloads needed.`;
+      } else {
+        el.obBrowserBadge.textContent = 'Not Found';
+        el.obBrowserBadge.className = 'ob-status-badge is-warn';
+        el.obBrowserName.textContent = 'No Chromium Browser Detected';
+        el.obBrowserDetail.textContent = 'Install Google Chrome or Microsoft Edge to run captures.';
+      }
+    }
+  } catch {}
+}
+
+function setOnboardingStep(step) {
+  onboardingStep = Math.max(1, Math.min(3, Number(step) || 1));
+  el.obStep1?.classList.toggle('hidden', onboardingStep !== 1);
+  el.obStep2?.classList.toggle('hidden', onboardingStep !== 2);
+  el.obStep3?.classList.toggle('hidden', onboardingStep !== 3);
+  el.btnObPrev?.classList.toggle('hidden', onboardingStep === 1);
+  el.btnObNext?.classList.toggle('hidden', onboardingStep === 3);
+  el.btnObLaunch?.classList.toggle('hidden', onboardingStep !== 3);
+
+  el.obStepDots.forEach((dot) => {
+    const n = Number(dot.dataset.obDot);
+    dot.classList.toggle('is-active', n === onboardingStep);
+    dot.classList.toggle('is-done', n < onboardingStep);
+  });
+
+  if (onboardingStep === 2 || onboardingStep === 3) {
+    refreshSystemStatusForOnboarding();
+  }
+}
+
+function openOnboarding() {
+  if (!el.onboardingModal) return;
+  setOnboardingStep(1);
+  el.onboardingModal.classList.remove('hidden');
+  el.onboardingModal.setAttribute('aria-hidden', 'false');
+}
+
+function closeOnboarding(markDone = true) {
+  if (!el.onboardingModal) return;
+  el.onboardingModal.classList.add('hidden');
+  el.onboardingModal.setAttribute('aria-hidden', 'true');
+  if (markDone) {
+    try {
+      localStorage.setItem('copyit_onboarded_v1', '1');
+    } catch {}
+  }
+}
+
+function initDesktopShell() {
+  const desktop = window.copyitDesktop;
+  if (!desktop || !desktop.isDesktop) return;
+
+  document.body.classList.add('is-desktop');
+  el.desktopTitlebar?.classList.remove('hidden');
+
+  desktop.getVersion?.().then((v) => {
+    if (v && el.desktopVersionBadge) {
+      el.desktopVersionBadge.textContent = `v${v}`;
+    }
+  }).catch(() => {});
+
+  el.btnWinMin?.addEventListener('click', () => desktop.minimize?.());
+  el.btnWinMax?.addEventListener('click', () => desktop.maximizeToggle?.());
+  el.btnWinClose?.addEventListener('click', () => desktop.close?.());
+
+  if (el.btnObChangeFolder) {
+    el.btnObChangeFolder.addEventListener('click', async () => {
+      const res = await desktop.pickFolder?.();
+      if (res && !res.canceled && res.dataDir) {
+        if (el.obDataDir) el.obDataDir.textContent = res.dataDir;
+        toast(`Save folder updated to ${res.dataDir}`);
+        loadHistory();
+      }
+    });
+  }
+
+  try {
+    if (!localStorage.getItem('copyit_onboarded_v1')) {
+      openOnboarding();
+    }
+  } catch {}
+}
+
   document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) {
+      e.preventDefault();
+      el.appShell.classList.remove('is-sidebar-collapsed');
+      el.btnToggleSidebar.setAttribute('aria-expanded', 'true');
+      el.librarySearch.focus();
+      el.librarySearch.select();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      switchView('capture');
+      el.urlInput.focus();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && state.view === 'studio') {
       e.preventDefault();
       if (state.skillDirty && !state.skillSaving) {
@@ -1787,6 +1983,10 @@ function init() {
       return;
     }
     if (e.key === 'Escape') {
+      if (el.onboardingModal && !el.onboardingModal.classList.contains('hidden')) {
+        closeOnboarding(false);
+        return;
+      }
       if (state.studioFullscreen) {
         setStudioFullscreen(false);
         return;
@@ -1801,6 +2001,16 @@ function init() {
     el.librarySearch.focus();
   });
 
+  el.btnReplayOnboarding?.addEventListener('click', openOnboarding);
+  el.btnObNext?.addEventListener('click', () => setOnboardingStep(onboardingStep + 1));
+  el.btnObPrev?.addEventListener('click', () => setOnboardingStep(onboardingStep - 1));
+  el.btnObSkip?.addEventListener('click', () => closeOnboarding(true));
+  el.btnObLaunch?.addEventListener('click', () => closeOnboarding(true));
+  el.onboardingModal?.addEventListener('click', (e) => {
+    if (e.target === el.onboardingModal) closeOnboarding(false);
+  });
+
+  initDesktopShell();
   updateAdvancedSummary();
   loadHistory();
 

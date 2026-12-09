@@ -1,3 +1,4 @@
+import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { isBlockedTelemetryUrl, normalizeUrl } from '../utils/urlUtils.js';
 import { rewriteCssString } from './cssRewriter.js';
@@ -17,21 +18,29 @@ const URL_ATTRIBUTES = [
  * Rewrites HTML links, media, stylesheets, scripts, importmaps, and inline CSS
  * to relative local paths, removes CSP/SRI blockers, and injects the offline shim.
  */
-export function rewriteHtml({ htmlContent, baseUrl, manifest, shimPath }) {
+export function rewriteHtml({
+  htmlContent,
+  baseUrl,
+  manifest,
+  shimPath,
+  assetPrefix = './',
+  fromHtmlRel = 'index.html',
+  routeStaticMap = null
+}) {
   const $ = cheerio.load(htmlContent, { decodeEntities: false });
 
   function mapUrl(rawUrl) {
     const resolved = normalizeUrl(rawUrl, baseUrl);
     if (!resolved) return null;
     const hit = manifest.get(resolved);
-    if (hit) return `./${hit.localPath}`;
+    if (hit) return `${assetPrefix}${hit.localPath}`;
 
     // Query-stripped fallback if HTML tag query differs slightly
     try {
       const u = new URL(resolved);
       if (u.search) {
         const noQueryHit = manifest.get(u.origin + u.pathname);
-        if (noQueryHit) return `./${noQueryHit.localPath}`;
+        if (noQueryHit) return `${assetPrefix}${noQueryHit.localPath}`;
       }
     } catch {}
     return null;
@@ -125,13 +134,14 @@ export function rewriteHtml({ htmlContent, baseUrl, manifest, shimPath }) {
   });
 
   // Rewrite inline <style> blocks
+  const styleFromLocalPath = fromHtmlRel && fromHtmlRel !== 'index.html' ? fromHtmlRel : null;
   $('style').each((_, el) => {
     const css = $(el).html();
     if (css && css.includes('url(')) {
       $(el).html(
         rewriteCssString(css, {
           originalUrl: baseUrl,
-          fromLocalPath: null,
+          fromLocalPath: styleFromLocalPath,
           manifest
         })
       );
@@ -146,12 +156,38 @@ export function rewriteHtml({ htmlContent, baseUrl, manifest, shimPath }) {
         'style',
         rewriteCssString(styleAttr, {
           originalUrl: baseUrl,
-          fromLocalPath: null,
+          fromLocalPath: styleFromLocalPath,
           manifest
         })
       );
     }
   });
+
+  // Rewrite internal <a href="..."> pointing to captured static sub-routes for offline navigation
+  if (routeStaticMap && routeStaticMap.size > 0) {
+    let baseOrigin = '';
+    try {
+      baseOrigin = new URL(baseUrl).origin;
+    } catch {}
+    const fromDir = path.posix.dirname(fromHtmlRel || 'index.html');
+
+    $('a[href]').each((_, el) => {
+      const rawHref = ($(el).attr('href') || '').trim();
+      if (!rawHref || rawHref.startsWith('#') || /^(?:javascript|mailto|tel):/i.test(rawHref)) return;
+      try {
+        const parsed = new URL(rawHref, baseUrl);
+        if (baseOrigin && parsed.origin !== baseOrigin) return;
+        const cleanPath = (parsed.pathname || '/').replace(/\/+$/, '') || '/';
+        const targetStaticRel = routeStaticMap.get(cleanPath);
+        if (!targetStaticRel) return;
+        let relHref = path.posix.relative(fromDir, targetStaticRel);
+        if (!relHref) relHref = path.posix.basename(targetStaticRel);
+        if (!relHref.startsWith('.')) relHref = `./${relHref}`;
+        if (parsed.hash) relHref += parsed.hash;
+        $(el).attr('href', relHref);
+      } catch {}
+    });
+  }
 
   // Inject runtime interceptor shim as the VERY FIRST element inside <head>
   const shimTag = `<script src="${shimPath}"></script>`;

@@ -4,23 +4,42 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { detectAvailableBrowser } from '../crawler/browserLauncher.js';
 import { createJobQueue } from './jobQueue.js';
 import { createPreviewRouter } from './previewServer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
-const TEMP_JOBS_DIR = path.join(ROOT_DIR, 'temp', 'jobs');
-const DATA_DIR = path.join(ROOT_DIR, 'data');
-const PORT = Number(process.env.PORT || 3000);
 
-await fsp.mkdir(TEMP_JOBS_DIR, { recursive: true });
-await fsp.mkdir(DATA_DIR, { recursive: true });
+function readPackageVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+    return pkg.version || '1.0.0';
+  } catch {
+    return '1.0.0';
+  }
+}
 
-const app = express();
-app.use(express.json({ limit: '5mb' }));
+export async function startCopyItServer({ port = Number(process.env.PORT || 3000), dataDir = null } = {}) {
+  const resolvedDataDir = dataDir
+    ? path.resolve(dataDir)
+    : process.env.COPYIT_DATA_DIR
+      ? path.resolve(process.env.COPYIT_DATA_DIR)
+      : path.join(ROOT_DIR, 'data');
 
-const jobQueue = createJobQueue({ tempRoot: TEMP_JOBS_DIR, dataDir: DATA_DIR });
+  const tempJobsDir = (dataDir || process.env.COPYIT_DATA_DIR)
+    ? path.join(resolvedDataDir, 'temp', 'jobs')
+    : path.join(ROOT_DIR, 'temp', 'jobs');
+
+  await fsp.mkdir(tempJobsDir, { recursive: true });
+  await fsp.mkdir(resolvedDataDir, { recursive: true });
+
+  const app = express();
+  app.use(express.json({ limit: '5mb' }));
+
+  const jobQueue = createJobQueue({ tempRoot: tempJobsDir, dataDir: resolvedDataDir });
+  const appVersion = readPackageVersion();
 
 function spawnDetachedCommand(cmd, args, options = {}) {
   return new Promise((resolve) => {
@@ -54,8 +73,19 @@ function spawnDetachedCommand(cmd, args, options = {}) {
 app.use(express.static(PUBLIC_DIR));
 app.use('/preview', createPreviewRouter(jobQueue));
 
+app.get('/api/system/status', (_req, res) => {
+  const browser = detectAvailableBrowser();
+  return res.json({
+    browserFound: browser.found,
+    browserName: browser.name,
+    browserChannel: browser.channel,
+    dataDir: resolvedDataDir,
+    appVersion
+  });
+});
+
 app.post('/api/clone', (req, res) => {
-  const { url, headful, waitForManualStart, scrollStepDelayMs, snapshotDomFallback } = req.body || {};
+  const { url, headful, waitForManualStart, scrollStepDelayMs, snapshotDomFallback, maxPages } = req.body || {};
 
   if (!url || typeof url !== 'string') {
     return res.status(400).json({ error: 'Please provide a valid URL.' });
@@ -71,11 +101,14 @@ app.post('/api/clone', (req, res) => {
     return res.status(400).json({ error: `Invalid URL: ${err.message}` });
   }
 
+  const normalizedMaxPages = Math.max(1, Math.min(5, Number(maxPages) || 1));
+
   const job = jobQueue.createJob(parsed.toString(), {
     headful: Boolean(headful),
     waitForManualStart: Boolean(waitForManualStart),
     scrollStepDelayMs: Number(scrollStepDelayMs) || 450,
-    snapshotDomFallback: Boolean(snapshotDomFallback)
+    snapshotDomFallback: Boolean(snapshotDomFallback),
+    maxPages: normalizedMaxPages
   });
 
   return res.status(202).json(job);
@@ -297,6 +330,34 @@ app.get('/api/jobs/:jobId/download', (req, res) => {
   return res.download(job.zipPath, filename);
 });
 
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`CopyIt server listening at http://127.0.0.1:${PORT}`);
-});
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, '127.0.0.1', () => {
+      const addr = server.address();
+      const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+      const url = `http://127.0.0.1:${actualPort}`;
+      console.log(`CopyIt server listening at ${url} (dataDir: ${resolvedDataDir})`);
+      resolve({ server, port: actualPort, url, dataDir: resolvedDataDir, appVersion });
+    });
+    server.on('error', (err) => {
+      if (err.code === 'EADDRINUSE' && port !== 0) {
+        const fallbackServer = app.listen(0, '127.0.0.1', () => {
+          const addr = fallbackServer.address();
+          const actualPort = typeof addr === 'object' && addr ? addr.port : 0;
+          const url = `http://127.0.0.1:${actualPort}`;
+          console.log(`CopyIt server listening at ${url} (dataDir: ${resolvedDataDir})`);
+          resolve({ server: fallbackServer, port: actualPort, url, dataDir: resolvedDataDir, appVersion });
+        });
+        fallbackServer.on('error', reject);
+      } else {
+        reject(err);
+      }
+    });
+  });
+}
+
+const isEntrypoint =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isEntrypoint) {
+  await startCopyItServer();
+}

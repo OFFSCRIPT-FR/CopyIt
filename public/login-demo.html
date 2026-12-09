@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in — Northstar Partners</title>
+  <style>
+    :root {
+      --bg-page: #ffffff;
+      --bg-panel: #fafafa;
+      --bg-card: #ffffff;
+      --border-hairline: rgba(0, 0, 0, 0.08);
+      --border-subtle: rgba(0, 0, 0, 0.05);
+      --text-primary: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #6b7280;
+      --accent-blue: #155dfc;
+      --accent-dark: #111111;
+      --accent-dark-hover: #262626;
+      --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 4px 4px -1px rgba(0, 0, 0, 0.04), 0 8px 12px 0 rgba(0, 0, 0, 0.06);
+      --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.08), 0 1px 2px -1px rgba(0, 0, 0, 0.06);
+      --shadow-btn-dark: 0 0 0 1px #000 inset, 0 1px 2px rgba(0, 0, 0, 0.14);
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+      --radius-sm: 0.375rem;
+      --radius-md: 0.625rem;
+      --radius-lg: 1rem;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    @keyframes fade-in-blur {
+      0% {
+        opacity: 0;
+        filter: blur(4px);
+      }
+      50% {
+        opacity: 0.5;
+        filter: blur(1px);
+      }
+      100% {
+        opacity: 1;
+        filter: blur(0);
+      }
+    }
+
+    @keyframes slide-up-fade {
+      0% {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes scale-in-fade {
+      0% {
+        opacity: 0;
+        transform: scale(0.95);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    @keyframes aurora-breathe {
+      0%, 100% {
+        transform: translate3d(0, 0, 0) scale(1);
+        opacity: 0.55;
+      }
+      50% {
+        transform: translate3d(18px, -14px, 0) scale(1.08);
+        opacity: 0.8;
+      }
+    }
+
+    @keyframes aurora-drift {
+      0%, 100% {
+        transform: translate3d(0, 0, 0) rotate(0deg);
+      }
+      50% {
+        transform: translate3d(-20px, 16px, 0) rotate(6deg);
+      }
+    }
+
+    /* 2-Column Split Grid (440px -> 595px left showcase + 1fr right auth) */
+    .split-shell {
+      position: relative;
+      display: grid;
+      min-height: 100dvh;
+      grid-template-columns: 1fr;
+    }
+
+    @media (min-width: 56.25rem) {
+      .split-shell {
+        grid-template-columns: 440px minmax(0, 1fr);
+      }
+    }
+
+    @media (min-width: 1024px) {
+      .split-shell {
+        grid-template-columns: 595px minmax(0, 1fr);
+      }
+    }
+
+    /* Left Showcase Column */
+    .showcase-col {
+      display: none;
+      position: relative;
+      height: 100%;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 32px;
+      overflow: hidden;
+      border-right: 1px solid var(--border-subtle);
+      background: var(--bg-panel);
+      padding: 24px;
+    }
+
+    @media (min-width: 56.25rem) {
+      .showcase-col {
+        display: flex;
+      }
+    }
+
+    @media (min-width: 1024px) {
+      .showcase-col {
+        padding: 40px;
+      }
+    }
+
+    .aurora-orb {
+      position: absolute;
+      border-radius: 999px;
+      pointer-events: none;
+      filter: blur(64px);
+      z-index: 0;
+    }
+
+    .aurora-orb-1 {
+      width: 360px;
+      height: 360px;
+      top: -80px;
+      right: -80px;
+      background: radial-gradient(circle, rgba(21, 93, 252, 0.16), rgba(21, 93, 252, 0));
+      animation: aurora-breathe 9s var(--ease-smooth) infinite;
+    }
+
+    .aurora-orb-2 {
+      width: 320px;
+      height: 320px;
+      bottom: 40px;
+      left: -90px;
+      background: radial-gradient(circle, rgba(254, 110, 0, 0.12), rgba(254, 110, 0, 0));
+      animation: aurora-drift 11s var(--ease-smooth) infinite;
+    }
+
+    .brand-link {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .showcase-center {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      animation: fade-in-blur 0.7s var(--ease-out-expo) both;
+    }
+
+    .showcase-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent-blue);
+      font-weight: 600;
+    }
+
+    .showcase-headline {
+      margin: 0;
+      font-size: 28px;
+      line-height: 1.2;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+    }
+
+    .showcase-copy {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+      max-width: 44ch;
+    }
+
+    /* Original Partner Tile Grid (replaces external logo grid with pure CSS/SVG cards) */
+    .partner-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .partner-tile {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px;
+      background: var(--bg-card);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-card);
+      transition: transform 220ms var(--ease-out-expo), box-shadow 220ms var(--ease-out-expo);
+    }
+
+    .partner-tile:hover {
+      transform: translateY(-2px);
+    }
+
+    .tile-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tile-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      background: #f3f4f6;
+      color: var(--text-primary);
+    }
+
+    .tile-delta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: #059669;
+      background: #ecfdf5;
+      padding: 2px 6px;
+      border-radius: 999px;
+    }
+
+    .tile-metric {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .tile-label {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .showcase-footer {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .status-dot-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+    }
+
+    /* Right Auth Column */
+    .auth-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 20px;
+      background: var(--bg-page);
+    }
+
+    .auth-card {
+      width: 100%;
+      max-width: 392px;
+      animation: slide-up-fade 0.55s var(--ease-out-expo) both;
+    }
+
+    .mobile-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 24px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 16px;
+    }
+
+    @media (min-width: 56.25rem) {
+      .mobile-brand {
+        display: none;
+      }
+    }
+
+    .auth-header {
+      margin-bottom: 24px;
+    }
+
+    .auth-title {
+      margin: 0 0 6px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+    }
+
+    .auth-subtitle {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    .sso-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn-sso {
+      width: 100%;
+      height: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 0 14px;
+      border-radius: var(--radius-md);
+      border: none;
+      background: #ffffff;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 550;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: background 160ms var(--ease-out-expo), transform 160ms var(--ease-out-expo);
+    }
+
+    .btn-sso:hover {
+      background: #f9fafb;
+    }
+
+    .btn-sso:active {
+      transform: scale(0.99);
+    }
+
+    .btn-sso:focus-visible,
+    .btn-primary:focus-visible,
+    .text-input:focus-visible,
+    .link-btn:focus-visible {
+      outline: 2px solid var(--accent-blue);
+      outline-offset: 2px;
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 20px 0;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .divider::before,
+    .divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border-hairline);
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .form-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .form-label {
+      font-size: 13px;
+      font-weight: 550;
+      color: var(--text-primary);
+    }
+
+    .link-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .link-btn:hover {
+      color: var(--text-primary);
+      text-decoration: underline;
+    }
+
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .text-input {
+      width: 100%;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      background: #ffffff;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 14px;
+      box-shadow: 0 0.5px 1px 0 rgba(0, 0, 0, 0.03);
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .text-input::placeholder {
+      color: #9ca3af;
+    }
+
+    .text-input.has-toggle {
+      padding-right: 40px;
+    }
+
+    .toggle-pw {
+      position: absolute;
+      right: 8px;
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+
+    .toggle-pw:hover {
+      color: var(--text-primary);
+      background: #f3f4f6;
+    }
+
+    .btn-primary {
+      width: 100%;
+      height: 40px;
+      margin-top: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border-radius: var(--radius-md);
+      border: none;
+      background: var(--accent-dark);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 550;
+      cursor: pointer;
+      box-shadow: var(--shadow-btn-dark);
+      transition: background 180ms var(--ease-out-expo), transform 160ms var(--ease-out-expo);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-dark-hover);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.99);
+    }
+
+    .auth-footer-note {
+      margin-top: 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .auth-footer-note a {
+      color: var(--text-primary);
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .auth-footer-note a:hover {
+      text-decoration: underline;
+    }
+
+    .legal-note {
+      margin-top: 22px;
+      text-align: center;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-muted);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 16px;
+      background: #111827;
+      color: #ffffff;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+      animation: scale-in-fade 220ms var(--ease-out-expo) both;
+    }
+
+    .toast.hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="split-shell">
+    <!-- Left Architectural Showcase Column -->
+    <aside class="showcase-col" aria-label="Partner Ecosystem Overview">
+      <div class="aurora-orb aurora-orb-1" aria-hidden="true"></div>
+      <div class="aurora-orb aurora-orb-2" aria-hidden="true"></div>
+
+      <a href="#" class="brand-link">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect width="28" height="28" rx="7" fill="#111111" />
+          <path d="M14 6L16.8 11.2L22 14L16.8 16.8L14 22L11.2 16.8L6 14L11.2 11.2L14 6Z" fill="#FFFFFF" />
+        </svg>
+        <span>Northstar</span>
+        <span class="brand-badge">PARTNERS</span>
+      </a>
+
+      <div class="showcase-center">
+        <span class="showcase-eyebrow">Partner Revenue Infrastructure</span>
+        <h2 class="showcase-headline">Track referrals, payouts, and co-marketing in one calm workspace.</h2>
+        <p class="showcase-copy">Built for SaaS partner teams with real-time attribution, automated monthly payouts, and instant link analytics.</p>
+
+        <div class="partner-grid" aria-label="Live Partner Metrics">
+          <div class="partner-tile">
+            <div class="tile-top">
+              <span class="tile-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                </svg>
+              </span>
+              <span class="tile-delta">+18.4%</span>
+            </div>
+            <div>
+              <div class="tile-metric">$48,920</div>
+              <div class="tile-label">Monthly Payouts</div>
+            </div>
+          </div>
+
+          <div class="partner-tile">
+            <div class="tile-top">
+              <span class="tile-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                </svg>
+              </span>
+              <span class="tile-delta">+12.1%</span>
+            </div>
+            <div>
+              <div class="tile-metric">1,482</div>
+              <div class="tile-label">Active Partners</div>
+            </div>
+          </div>
+
+          <div class="partner-tile">
+            <div class="tile-top">
+              <span class="tile-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+                  <polyline points="16 7 22 7 22 13" />
+                </svg>
+              </span>
+              <span class="tile-delta">99.98%</span>
+            </div>
+            <div>
+              <div class="tile-metric">4.6x</div>
+              <div class="tile-label">Avg. Partner ROI</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="showcase-footer">
+        <span class="status-dot-wrap">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>All attribution systems operational</span>
+        </span>
+        <span>SOC 2 Type II</span>
+      </div>
+    </aside>
+
+    <!-- Right Auth Form Column -->
+    <section class="auth-col" aria-label="Sign In Form">
+      <div class="auth-card">
+        <a href="#" class="mobile-brand">
+          <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect width="28" height="28" rx="7" fill="#111111" />
+            <path d="M14 6L16.8 11.2L22 14L16.8 16.8L14 22L11.2 16.8L6 14L11.2 11.2L14 6Z" fill="#FFFFFF" />
+          </svg>
+          <span>Northstar Partners</span>
+        </a>
+
+        <header class="auth-header">
+          <h1 class="auth-title">Sign in to Northstar</h1>
+          <p class="auth-subtitle">Access your partner dashboard, referral links, and payout history.</p>
+        </header>
+
+        <div class="sso-stack">
+          <button type="button" class="btn-sso" data-sso="Google">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+
+          <button type="button" class="btn-sso" data-sso="GitHub">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12Z" />
+            </svg>
+            <span>Continue with GitHub</span>
+          </button>
+        </div>
+
+        <div class="divider">or continue with email</div>
+
+        <form id="login-form">
+          <div class="form-group">
+            <label for="email" class="form-label">Work email</label>
+            <input
+              id="email"
+              type="email"
+              class="text-input"
+              placeholder="alex@company.com"
+              autocomplete="email"
+              required
+            />
+          </div>
+
+          <div class="form-group" id="password-group">
+            <div class="form-label-row">
+              <label for="password" class="form-label">Password</label>
+              <button type="button" class="link-btn" id="btn-toggle-magic">Use magic link instead</button>
+            </div>
+            <div class="input-wrap">
+              <input
+                id="password"
+                type="password"
+                class="text-input has-toggle"
+                placeholder="Enter your password"
+                autocomplete="current-password"
+                required
+              />
+              <button type="button" class="toggle-pw" id="btn-toggle-pw" aria-label="Show password">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn-primary" id="btn-submit">Sign in</button>
+        </form>
+
+        <p class="auth-footer-note">
+          New to the partner program? <a href="#apply" id="link-apply">Create a partner account</a>
+        </p>
+
+        <p class="legal-note">
+          By signing in, you agree to our Terms of Service and Privacy Policy.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const form = document.getElementById('login-form');
+    const emailInput = document.getElementById('email');
+    const passwordGroup = document.getElementById('password-group');
+    const passwordInput = document.getElementById('password');
+    const btnTogglePw = document.getElementById('btn-toggle-pw');
+    const btnToggleMagic = document.getElementById('btn-toggle-magic');
+    const btnSubmit = document.getElementById('btn-submit');
+    const toastEl = document.getElementById('toast');
+
+    let magicMode = false;
+    let toastTimer = null;
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3200);
+    }
+
+    btnTogglePw.addEventListener('click', () => {
+      const showing = passwordInput.type === 'text';
+      passwordInput.type = showing ? 'password' : 'text';
+      btnTogglePw.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+    });
+
+    btnToggleMagic.addEventListener('click', () => {
+      magicMode = !magicMode;
+      const inputWrap = passwordGroup.querySelector('.input-wrap');
+      inputWrap.style.display = magicMode ? 'none' : 'flex';
+      passwordInput.required = !magicMode;
+      btnToggleMagic.textContent = magicMode ? 'Use password instead' : 'Use magic link instead';
+      btnSubmit.textContent = magicMode ? 'Send magic link' : 'Sign in';
+    });
+
+    document.querySelectorAll('[data-sso]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        showToast(`Starting ${btn.getAttribute('data-sso')} SSO flow...`);
+      });
+    });
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = emailInput.value.trim();
+      if (!email) return;
+      showToast(magicMode ? `Magic sign-in link sent to ${email}` : `Signed in as ${email}`);
+    });
+  </script>
+</body>
+</html>

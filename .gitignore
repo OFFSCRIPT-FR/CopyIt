@@ -1,6 +1,7 @@
 node_modules/
 temp/
 data/
+dist/
 *.zip
 *.log
 .DS_Store
