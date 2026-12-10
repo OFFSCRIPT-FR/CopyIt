@@ -7,28 +7,28 @@ const PRESET_CONFIG = {
     scrollDelayMs: 450
   },
   'standard': {
-    label: 'Standard / Static',
+    label: 'Static Site',
     headful: false,
     manualTrigger: false,
     snapshotDom: false,
     scrollDelayMs: 450
   },
   'nextjs-spa': {
-    label: 'Next.js / React SPA',
+    label: 'Next.js / SPA',
     headful: false,
     manualTrigger: false,
     snapshotDom: true,
     scrollDelayMs: 450
   },
   'webgl-3d': {
-    label: 'Heavy 3D WebGL',
+    label: '3D WebGL',
     headful: true,
     manualTrigger: true,
     snapshotDom: false,
     scrollDelayMs: 850
   },
   'auth-dashboard': {
-    label: 'Dashboard / Logged-In',
+    label: 'Dashboard',
     headful: true,
     manualTrigger: true,
     snapshotDom: true,
@@ -130,6 +130,11 @@ const el = {
   btnClearUrl: document.getElementById('btn-clear-url'),
   btnStartClone: document.getElementById('btn-start-clone'),
   presetSelect: document.getElementById('preset-select'),
+  presetDropdown: document.getElementById('preset-dropdown'),
+  btnPresetDropdown: document.getElementById('btn-preset-dropdown'),
+  presetDropdownLabel: document.getElementById('preset-dropdown-label'),
+  presetDropdownMenu: document.getElementById('preset-dropdown-menu'),
+  presetOptions: document.querySelectorAll('.preset-option[data-preset]'),
   depthPills: document.querySelectorAll('.cmd-scope-btn[data-crawl-mode]'),
   optMaxPages: document.getElementById('opt-max-pages'),
   maxPagesCard: document.getElementById('max-pages-card'),
@@ -441,12 +446,34 @@ function selectCrawlMode(mode) {
   updateAdvancedSummary();
 }
 
+function syncPresetDropdownUI(presetKey) {
+  const cfg = PRESET_CONFIG[presetKey] || PRESET_CONFIG.auto;
+  if (el.presetDropdownLabel) {
+    el.presetDropdownLabel.textContent = cfg.label;
+  }
+  el.presetOptions?.forEach((opt) => {
+    const selected = opt.dataset.preset === presetKey;
+    opt.classList.toggle('is-selected', selected);
+    opt.setAttribute('aria-selected', String(selected));
+  });
+}
+
+function togglePresetDropdown(forceOpen) {
+  if (!el.presetDropdown || !el.btnPresetDropdown || !el.presetDropdownMenu) return;
+  const isOpen = el.presetDropdown.classList.contains('is-open');
+  const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !isOpen;
+  el.presetDropdown.classList.toggle('is-open', nextOpen);
+  el.btnPresetDropdown.setAttribute('aria-expanded', String(nextOpen));
+  el.presetDropdownMenu.setAttribute('aria-hidden', String(!nextOpen));
+}
+
 function selectPreset(presetKey, applySettings = true) {
   const resolved = PRESET_CONFIG[presetKey] ? presetKey : 'auto';
   state.preset = resolved;
   if (el.presetSelect && el.presetSelect.value !== resolved) {
     el.presetSelect.value = resolved;
   }
+  syncPresetDropdownUI(resolved);
 
   if (applySettings && PRESET_CONFIG[resolved]) {
     const cfg = PRESET_CONFIG[resolved];
@@ -468,6 +495,7 @@ function selectPacing(ms, clearPreset = false) {
   if (clearPreset && el.presetSelect) {
     state.preset = 'auto';
     el.presetSelect.value = 'auto';
+    syncPresetDropdownUI('auto');
   }
   updateAdvancedSummary();
 }
@@ -1773,6 +1801,31 @@ function init() {
     el.presetSelect.addEventListener('change', () => selectPreset(el.presetSelect.value, true));
   }
 
+  if (el.btnPresetDropdown) {
+    el.btnPresetDropdown.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePresetDropdown();
+    });
+  }
+
+  el.presetOptions?.forEach((opt) => {
+    opt.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const presetKey = opt.dataset.preset;
+      selectPreset(presetKey, true);
+      if (el.presetSelect) {
+        el.presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      togglePresetDropdown(false);
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (el.presetDropdown && !el.presetDropdown.contains(e.target)) {
+      togglePresetDropdown(false);
+    }
+  });
+
   el.depthPills.forEach((pill) => {
     pill.addEventListener('click', () => selectCrawlMode(pill.dataset.crawlMode));
   });
@@ -2116,6 +2169,11 @@ function initDesktopShell() {
       return;
     }
     if (e.key === 'Escape') {
+      if (el.presetDropdown?.classList.contains('is-open')) {
+        togglePresetDropdown(false);
+        el.btnPresetDropdown?.focus();
+        return;
+      }
       if (el.onboardingModal && !el.onboardingModal.classList.contains('hidden')) {
         closeOnboarding(false);
         return;

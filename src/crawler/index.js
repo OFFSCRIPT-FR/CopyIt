@@ -3,6 +3,7 @@ import { INIT_TRACKING_SCRIPT } from './initHooks.js';
 import { createNetworkInterceptor } from './networkInterceptor.js';
 import { crawlDiscoveredRoutes, normalizeRoutePath } from './routeCrawler.js';
 import {
+  collectComputedDesignSystem,
   collectDomDiscoveredUrls,
   performHoverSweep,
   performScrollPass,
@@ -256,6 +257,7 @@ export async function captureWebsite({
     const resolvedBaseUrl = mainDoc.url || finalUrl;
     const primaryTitle = await page.title().catch(() => '');
     const primaryRoutePath = normalizeRoutePath(resolvedBaseUrl) || '/';
+    const computedDesignSystem = await collectComputedDesignSystem(page);
 
     // Full-site same-hostname route crawl (when crawlMode === 'full' or maxPages > 1)
     const subPages = await crawlDiscoveredRoutes({
@@ -298,7 +300,8 @@ export async function captureWebsite({
       baseUrl: resolvedBaseUrl,
       pages,
       manifest: interceptor.getManifest(),
-      stats: finalStats
+      stats: finalStats,
+      computedDesignSystem
     };
   } finally {
     if (deadlineTimer) clearTimeout(deadlineTimer);

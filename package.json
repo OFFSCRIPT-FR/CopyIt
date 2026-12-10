@@ -1,6 +1,6 @@
 {
   "name": "copyit",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Zero-budget local pixel-exact website cloner with WebGL, Three.js, GSAP, multi-page Next.js export, and Skill Studio",
   "type": "module",
   "main": "electron/main.js",
@@ -61,7 +61,7 @@
       {
         "provider": "github",
         "owner": "OFFSCRIPT-FR",
-        "repo": "CopyIt-"
+        "repo": "CopyIt"
       }
     ],
     "win": {

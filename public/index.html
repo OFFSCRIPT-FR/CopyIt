@@ -240,13 +240,77 @@
                   </button>
                 </div>
 
-                <select id="preset-select" class="cmd-preset-select" aria-label="Capture Preset" title="Capture preset">
-                  <option value="auto" selected>Auto-Detect</option>
-                  <option value="standard">Standard / Static</option>
-                  <option value="nextjs-spa">Next.js / React SPA</option>
-                  <option value="webgl-3d">Heavy 3D WebGL</option>
-                  <option value="auth-dashboard">Dashboard / Logged-In</option>
-                </select>
+                <div class="preset-dropdown" id="preset-dropdown">
+                  <select id="preset-select" class="preset-native-sync" aria-hidden="true" tabindex="-1">
+                    <option value="auto" selected>Auto-Detect</option>
+                    <option value="standard">Static Site</option>
+                    <option value="nextjs-spa">Next.js / SPA</option>
+                    <option value="webgl-3d">3D WebGL</option>
+                    <option value="auth-dashboard">Dashboard</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="preset-trigger"
+                    id="btn-preset-dropdown"
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                    aria-controls="preset-dropdown-menu"
+                    title="Capture preset"
+                  >
+                    <span class="preset-trigger-dot" aria-hidden="true"></span>
+                    <span class="preset-trigger-label" id="preset-dropdown-label">Auto-Detect</span>
+                    <svg class="preset-trigger-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                  </button>
+                  <div class="preset-popover" id="preset-dropdown-menu" role="listbox" aria-label="Capture Preset" aria-hidden="true">
+                    <button type="button" class="preset-option is-selected" data-preset="auto" role="option" aria-selected="true">
+                      <span class="preset-option-main">
+                        <span class="preset-option-title">Auto-Detect</span>
+                        <span class="preset-option-desc">Adaptive defaults for any modern URL</span>
+                      </span>
+                      <span class="preset-option-indicator" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="preset-option" data-preset="standard" role="option" aria-selected="false">
+                      <span class="preset-option-main">
+                        <span class="preset-option-title">Static Site</span>
+                        <span class="preset-option-desc">Fast headless mirror for static HTML/CSS</span>
+                      </span>
+                      <span class="preset-option-indicator" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="preset-option" data-preset="nextjs-spa" role="option" aria-selected="false">
+                      <span class="preset-option-main">
+                        <span class="preset-option-title">Next.js / SPA</span>
+                        <span class="preset-option-desc">Rendered DOM snapshot &amp; client hydration</span>
+                      </span>
+                      <span class="preset-option-indicator" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="preset-option" data-preset="webgl-3d" role="option" aria-selected="false">
+                      <span class="preset-option-main">
+                        <span class="preset-option-title">3D WebGL</span>
+                        <span class="preset-option-desc">Headful GPU canvas &amp; deliberate scroll</span>
+                      </span>
+                      <span class="preset-option-indicator" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="preset-option" data-preset="auth-dashboard" role="option" aria-selected="false">
+                      <span class="preset-option-main">
+                        <span class="preset-option-title">Dashboard</span>
+                        <span class="preset-option-desc">Manual headful login before capture</span>
+                      </span>
+                      <span class="preset-option-indicator" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                    </button>
+                  </div>
+                </div>
 
                 <div class="cmd-scope-toggle" id="depth-pills" role="radiogroup" aria-label="Crawl Scope">
                   <button type="button" class="cmd-scope-btn is-active" data-crawl-mode="single" role="radio" aria-checked="true" title="Captures only the exact target URL and its local assets">

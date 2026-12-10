@@ -1191,7 +1191,7 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
 
     const decls = [];
     let isLayout = false;
-    let isMotion = false;
+    let isMotionRule = false;
     let fontSize = '';
     let lineHeight = '';
     let fontWeight = '';
@@ -1206,6 +1206,7 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
       if (
         (prop === 'display' && /^(grid|inline-grid|flex|inline-flex)$/i.test(val)) ||
         prop === 'grid-template-columns' ||
+        prop === 'max-width' ||
         (prop === 'position' && /^sticky$/i.test(val)) ||
         prop === 'backdrop-filter' ||
         prop === '-webkit-backdrop-filter' ||
@@ -1222,7 +1223,7 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
         prop === 'transition-timing-function' ||
         prop === 'will-change'
       ) {
-        isMotion = true;
+        isMotionRule = true;
       }
 
       if (prop === 'font-size' && !fontSize) fontSize = val;
@@ -1239,7 +1240,7 @@ async function buildFormattedGlobalsCss({ $, fallbackDoc = null, siteDir, manife
       }
     }
 
-    if (isMotion && transitionRules.length < 16 && !seenTransitionSelectors.has(selector) && decls.length <= 12) {
+    if (isMotionRule && transitionRules.length < 16 && !seenTransitionSelectors.has(selector) && decls.length <= 12) {
       const motionDecls = decls
         .filter((d) => /^(transition|animation|transform|opacity|will-change|filter)/i.test(d.prop))
         .map((d) => `  ${d.prop}: ${d.val};`)
@@ -1656,6 +1657,213 @@ function omitSharedComponentsFromTree(items, sharedNamesSet) {
   return out;
 }
 
+function parseHexLuminance(hex) {
+  if (!hex || typeof hex !== 'string') return null;
+  const clean = hex.trim().replace(/^#/, '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  return { r, g, b, lum: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 };
+}
+
+function buildEffectiveDesignProfile(computedDesignSystem, cssInfo) {
+  const varsMap = new Map(cssInfo.cssVars || []);
+  const findVarHex = (patterns) => {
+    for (const pat of patterns) {
+      for (const [k, v] of varsMap.entries()) {
+        if (pat.test(k)) {
+          const hexM = String(v).match(/#[0-9a-f]{3,6}\b/i);
+          if (hexM) return hexM[0].toLowerCase();
+        }
+      }
+    }
+    return null;
+  };
+
+  if (computedDesignSystem && computedDesignSystem.defaultTheme && computedDesignSystem.layerStack) {
+    return computedDesignSystem;
+  }
+
+  // Heuristic fallback when invoked offline without live Playwright telemetry
+  const bgHex =
+    findVarHex([/^--(?:bg|background|ds-background-100|canvas)$/i, /--.*background/i]) ||
+    cssInfo.colorRoles?.find((c) => c.roles.some((r) => /background/i.test(r)))?.hex ||
+    '#000000';
+  const parsedBg = parseHexLuminance(bgHex);
+  const defaultTheme = parsedBg && parsedBg.lum < 0.45 ? 'Dark' : 'Light';
+  const canvasBackground = parsedBg
+    ? `${bgHex} (rgb(${parsedBg.r}, ${parsedBg.g}, ${parsedBg.b}))`
+    : bgHex;
+
+  const primaryHex =
+    findVarHex([/^--(?:fg|foreground|ds-gray-1000|text-primary)$/i]) ||
+    (defaultTheme === 'Dark' ? '#ededed' : '#171717');
+  const secondaryHex =
+    findVarHex([/^--(?:fg-muted|muted|ds-gray-900|text-secondary)$/i]) ||
+    (defaultTheme === 'Dark' ? '#a1a1a1' : '#666666');
+  const borderHex =
+    findVarHex([/^--(?:border|hairline|ds-gray-alpha-400|border-subtle)$/i]) ||
+    (defaultTheme === 'Dark' ? '#262626' : '#e5e5e5');
+  const cardHex =
+    findVarHex([/^--(?:surface|card|ds-background-200)$/i]) || bgHex;
+
+  return {
+    defaultTheme,
+    canvasLuminance: parsedBg ? Number(parsedBg.lum.toFixed(3)) : 0,
+    layerStack: {
+      canvasBackground,
+      cardSurface: cardHex,
+      elevatedSurface: findVarHex([/^--(?:glass|popover|elevated)$/i]) || cardHex,
+      primaryText: primaryHex,
+      secondaryText: secondaryHex,
+      hairlineBorder: `1px solid ${borderHex}`
+    },
+    shapeArchitecture: {
+      containers: {
+        radii: [{ value: cssInfo.borderRadii?.[0] || '0px', count: 1 }],
+        borders: [{ value: `1px solid ${borderHex}`, count: 1 }],
+        shadows: [{ value: 'none', count: 1 }]
+      },
+      buttons: {
+        radii: [{ value: cssInfo.borderRadii?.find((r) => /999|50%|6px|8px/i.test(r)) || '6px', count: 1 }],
+        borders: [{ value: `1px solid ${borderHex}`, count: 1 }],
+        shadows: [{ value: 'none', count: 1 }]
+      },
+      inputs: {
+        radii: [{ value: '6px', count: 1 }],
+        borders: [{ value: `1px solid ${borderHex}`, count: 1 }],
+        shadows: [{ value: 'none', count: 1 }]
+      }
+    },
+    spatialLayout: {
+      containerMaxWidths: [],
+      gridPatterns: [],
+      sectionPaddings: [],
+      backdropFilters: [],
+      decorativeGradients: [],
+      crosshairsAndHairlines: []
+    },
+    typographyRoles: (cssInfo.typographyScale || []).slice(0, 5).map((t) => ({
+      role: t.selector,
+      fontFamily: cssInfo.fonts?.[0] || 'sans-serif',
+      fontSize: t.fontSize,
+      lineHeight: t.lineHeight,
+      fontWeight: t.fontWeight,
+      letterSpacing: t.letterSpacing
+    }))
+  };
+}
+
+function sanitizeDomSnippetHtml($, el, maxLines = 22) {
+  if (!el || $(el).length === 0) return '';
+  const $clone = $(el).first().clone();
+  $clone.find('script, style, noscript, iframe').remove();
+  $clone.find('*').addBack().each((_, node) => {
+    const attribs = node.attribs || {};
+    for (const k of Object.keys(attribs)) {
+      const lk = k.toLowerCase();
+      if (
+        lk.startsWith('data-v-') ||
+        lk.startsWith('data-n-') ||
+        lk === 'nonce' ||
+        lk === 'integrity' ||
+        lk === 'srcset' ||
+        lk.startsWith('on')
+      ) {
+        $(node).removeAttr(k);
+        continue;
+      }
+      const val = String(attribs[k] || '');
+      if (lk === 'style' && val.length > 140) {
+        $(node).removeAttr(k);
+      } else if ((lk === 'src' || lk === 'href') && val.startsWith('data:') && val.length > 80) {
+        $(node).attr(k, 'data:...');
+      }
+    }
+  });
+  // Simplify long SVGs so anatomy stays compact and focused on layout
+  $clone.find('svg').each((_, svgNode) => {
+    if ($(svgNode).html()?.length > 220) {
+      const cls = $(svgNode).attr('class') ? ` class="${$(svgNode).attr('class')}"` : '';
+      const vb = $(svgNode).attr('viewBox') ? ` viewBox="${$(svgNode).attr('viewBox')}"` : '';
+      $(svgNode).replaceWith(`<svg${cls}${vb} aria-hidden="true"><!-- icon --></svg>`);
+    }
+  });
+
+  const raw = $.html($clone)
+    .replace(/>\s+</g, '>\n<')
+    .trim();
+  const lines = raw.split('\n').map((l) => l.trimEnd()).filter(Boolean);
+  if (lines.length <= maxLines) return lines.join('\n');
+  return `${lines.slice(0, maxLines).join('\n')}\n<!-- ... (${lines.length - maxLines} lines trimmed) -->`;
+}
+
+function findMatchingCssForAnatomy($el, cssInfo) {
+  const classes = String($el.attr('class') || '')
+    .split(/\s+/)
+    .map((c) => c.trim())
+    .filter((c) => c && c.length > 2);
+  const matches = [];
+  const allRules = [...(cssInfo.layoutSnippets || []), ...(cssInfo.transitionRules || [])];
+  for (const rule of allRules) {
+    if (classes.some((c) => rule.includes(`.${c}`))) {
+      matches.push(rule);
+    }
+    if (matches.length >= 2) break;
+  }
+  return matches.join('\n\n');
+}
+
+function extractSanitizedAnatomySnippets($, cssInfo) {
+  const results = [];
+
+  // 1. Navbar
+  const $nav = $('header').first().length ? $('header').first() : $('nav').first();
+  if ($nav.length) {
+    const html = sanitizeDomSnippetHtml($, $nav, 20);
+    if (html) {
+      results.push({ title: 'Navbar / Sticky Header', html, css: findMatchingCssForAnatomy($nav, cssInfo) });
+    }
+  }
+
+  // 2. Hero Block
+  let $hero = $('[class*="hero"]').first();
+  if (!$hero.length) {
+    const $h1 = $('main h1, h1').first();
+    if ($h1.length) {
+      $hero = $h1.closest('section').length ? $h1.closest('section') : $h1.parent();
+    }
+  }
+  if ($hero.length) {
+    const html = sanitizeDomSnippetHtml($, $hero, 22);
+    if (html) {
+      results.push({ title: 'Hero Block', html, css: findMatchingCssForAnatomy($hero, cssInfo) });
+    }
+  }
+
+  // 3. Primary Card / Grid Cell
+  const $card = $('main [class*="card"], main article, main [class*="grid"] > div, main [class*="bento"] > div').first();
+  if ($card.length) {
+    const html = sanitizeDomSnippetHtml($, $card, 18);
+    if (html) {
+      results.push({ title: 'Primary Card / Grid Cell', html, css: findMatchingCssForAnatomy($card, cssInfo) });
+    }
+  }
+
+  // 4. Interactive Control / Primary CTA
+  const $cta = $('main a[class*="btn"], main a[class*="button"], main button, header a[class*="btn"], header button').first();
+  if ($cta.length) {
+    const html = sanitizeDomSnippetHtml($, $cta, 12);
+    if (html) {
+      results.push({ title: 'Interactive Control / Primary CTA', html, css: findMatchingCssForAnatomy($cta, cssInfo) });
+    }
+  }
+
+  return results;
+}
+
 function buildSkillMarkdown({
   targetUrl,
   pageTitle,
@@ -1671,12 +1879,49 @@ function buildSkillMarkdown({
   stylesheetCount = 0,
   assetInventory = null,
   motionMechanics = [],
-  routeBlueprints = []
+  routeBlueprints = [],
+  designProfile = null,
+  anatomySnippets = []
 }) {
   const slug = String(host || 'site')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'cloned-site';
+
+  const profile = designProfile || buildEffectiveDesignProfile(null, cssInfo);
+  const ls = profile.layerStack || {};
+  const shape = profile.shapeArchitecture || {};
+  const spatial = profile.spatialLayout || {};
+
+  // Determine dominant Shape Grammar & Anti-Patterns dynamically
+  const cardTopRadius = shape.containers?.radii?.[0]?.value || '0px';
+  const cardTopBorder = shape.containers?.borders?.[0]?.value || 'none';
+  const cardTopShadow = shape.containers?.shadows?.[0]?.value || 'none';
+  const btnTopRadius = shape.buttons?.radii?.[0]?.value || '6px';
+  const btnTopBorder = shape.buttons?.borders?.[0]?.value || 'none';
+  const btnTopShadow = shape.buttons?.shadows?.[0]?.value || 'none';
+  const inputTopRadius = shape.inputs?.radii?.[0]?.value || '6px';
+  const inputTopBorder = shape.inputs?.borders?.[0]?.value || 'none';
+  const inputTopShadow = shape.inputs?.shadows?.[0]?.value || 'none';
+
+  const isSharpGrid = parseFloat(cardTopRadius) <= 2 && cardTopBorder !== 'none (0px)' && cardTopBorder !== 'none';
+  const isPillBtn = btnTopRadius.includes('999') || parseFloat(btnTopRadius) >= 24;
+  const shapeGrammarSummary = isSharpGrid
+    ? `Flush \`${cardTopRadius}\` architectural grid cells separated by shared \`${cardTopBorder}\` hairline borders, paired with ${isPillBtn ? 'high-contrast `9999px` pill CTAs' : `\`${btnTopRadius}\` action controls`}.`
+    : `Containers use \`${cardTopRadius}\` corners (${cardTopBorder !== 'none (0px)' ? `\`${cardTopBorder}\` borders` : 'borderless surfaces'}${cardTopShadow !== 'none' ? ` with elevation shadow` : ', flat elevation'}), paired with \`${btnTopRadius}\` buttons and \`${inputTopRadius}\` inputs.`;
+
+  const antiPatterns = [];
+  if (profile.defaultTheme === 'Dark') {
+    antiPatterns.push(`**Do NOT invert to a light/white canvas** or use generic Tailwind \`bg-slate-900\` / \`bg-gray-900\` guesswork when the measured canvas is \`${ls.canvasBackground}\`.`);
+  } else {
+    antiPatterns.push(`**Do NOT default to a dark mode shell**—this site renders in \`Light\` polarity on \`${ls.canvasBackground}\`.`);
+  }
+  if (parseFloat(cardTopRadius) <= 2) {
+    antiPatterns.push(`**Do NOT apply generic \`rounded-xl\` / \`rounded-2xl\` cards**—containers measure \`${cardTopRadius}\` with crisp architectural corners.`);
+  }
+  if (cardTopShadow === 'none') {
+    antiPatterns.push(`**Do NOT add heavy drop shadows** (\`shadow-lg\` / \`shadow-xl\`) to structural cards; separation comes from \`${ls.hairlineBorder}\` borders and surface contrast.`);
+  }
 
   // Color palette with usage roles
   const colorRoles = cssInfo.colorRoles?.length > 0
@@ -1696,23 +1941,42 @@ function buildSkillMarkdown({
     ? cssInfo.fonts.map((f) => `- \`${f}\``).join('\n')
     : '- System UI / sans-serif';
 
-  const radiiLines = cssInfo.borderRadii?.length > 0
-    ? cssInfo.borderRadii.map((r) => `- \`${r}\``).join('\n')
-    : '- *(Standard rectangular / pill radii in CSS)*';
-
   const fontFaceBlock = cssInfo.fontFaces?.length > 0
     ? `### Extracted \`@font-face\` Rules\n\`\`\`css\n${cssInfo.fontFaces.slice(0, 6).join('\n\n')}\n\`\`\``
     : '*(No external `@font-face` declarations extracted; using system or CSS-imported font stack.)*';
 
-  const typeScaleBlock = cssInfo.typographyScale?.length > 0
-    ? `### Typography Scale\n| Selector | Font Size | Line Height | Weight | Letter Spacing |\n| --- | --- | --- | --- | --- |\n${cssInfo.typographyScale
-        .map((t) => `| \`${t.selector.replace(/\|/g, '\\|')}\` | \`${t.fontSize}\` | \`${t.lineHeight}\` | \`${t.fontWeight}\` | \`${t.letterSpacing}\` |`)
-        .join('\n')}`
-    : '';
+  const typeRows = (profile.typographyRoles?.length > 0 ? profile.typographyRoles : []).map(
+    (t) => `| ${t.role} | \`${t.fontFamily}\` | \`${t.fontSize}\` | \`${t.lineHeight}\` | \`${t.fontWeight}\` | \`${t.letterSpacing}\` |`
+  );
+  const typeScaleBlock = typeRows.length > 0
+    ? `### Computed Typography & Tracking Scale\n| Role | Font Family | Size | Line Height | Weight | Letter Spacing |\n| --- | --- | --- | --- | --- | --- |\n${typeRows.join('\n')}`
+    : cssInfo.typographyScale?.length > 0
+      ? `### Typography Scale\n| Selector | Font Size | Line Height | Weight | Letter Spacing |\n| --- | --- | --- | --- | --- |\n${cssInfo.typographyScale
+          .map((t) => `| \`${t.selector.replace(/\|/g, '\\|')}\` | \`${t.fontSize}\` | \`${t.lineHeight}\` | \`${t.fontWeight}\` | \`${t.letterSpacing}\` |`)
+          .join('\n')}`
+      : '';
+
+  const maxWidthSummary = spatial.containerMaxWidths?.length > 0
+    ? spatial.containerMaxWidths.map((m) => `\`${m.value}\``).join(', ')
+    : 'Full-bleed / CSS-variable controlled';
+  const gridSummary = spatial.gridPatterns?.length > 0
+    ? spatial.gridPatterns.map((g) => `- \`${g.value}\``).join('\n')
+    : '- Responsive flex/grid flow (see layout CSS snippets below)';
+  const sectionPadSummary = spatial.sectionPaddings?.length > 0
+    ? spatial.sectionPaddings.map((p) => `\`${p.value}\``).join(' · ')
+    : 'Fluid responsive spacing';
+  const decorativeItems = [
+    ...(spatial.backdropFilters || []).map((b) => `- **Glass / Backdrop Blur:** \`backdrop-filter: ${b.value}\``),
+    ...(spatial.decorativeGradients || []).map((g) => `- **Gradient / Hero Glow:** \`${g}\``),
+    ...(spatial.crosshairsAndHairlines || []).map((c) => `- **Grid Hairline / Crosshair Detail:** \`${c}\``)
+  ];
+  const decorativeBlock = decorativeItems.length > 0
+    ? decorativeItems.join('\n')
+    : '- Clean flat surface hierarchy (minimal decorative gradients)';
 
   const layoutSnippetsBlock = cssInfo.layoutSnippets?.length > 0
     ? `### Extracted Layout, Glass & Surface CSS\n\`\`\`css\n${cssInfo.layoutSnippets.slice(0, 10).join('\n\n')}\n\`\`\``
-    : '*(No standalone grid/flex/glass rules exceeded extraction threshold; inspect `2-nextjs-app/app/globals.css`.)*';
+    : '*(Inspect `2-nextjs-app/app/globals.css` for full layout CSS rules.)*';
 
   // Asset inventory lists
   const imagePaths = assetInventory?.images?.slice(0, 20) || [];
@@ -1736,39 +2000,39 @@ function buildSkillMarkdown({
         .join('\n')
     : '- *(No video, Lottie, GLB/GLTF, or WASM binaries captured)*';
 
-  // Motion & Animation mechanics
   const motionLibs = stack.filter((s) =>
     /Three\.js|Spline|WebGL|WebAssembly|GSAP|Lenis|Locomotive|Framer|Lottie/i.test(s)
   );
-
   const keyframesMd = cssInfo.keyframes?.length > 0
     ? `### Extracted \`@keyframes\` Blocks\n\`\`\`css\n${cssInfo.keyframes.slice(0, 8).join('\n\n')}\n\`\`\``
     : '*(No CSS `@keyframes` blocks found in captured stylesheets.)*';
-
   const easingsMd = cssInfo.easings?.length > 0
     ? `### Extracted Easing Curves & Timing Functions\n${cssInfo.easings.map((e) => `- \`${e}\``).join('\n')}`
     : '- Standard CSS transitions (`ease`, `ease-out`)';
-
   const transitionsMd = cssInfo.transitionRules?.length > 0
     ? `### Extracted Transition & Animation Rules\n\`\`\`css\n${cssInfo.transitionRules.slice(0, 10).join('\n\n')}\n\`\`\``
     : '';
-
   const jsMotionMd = motionMechanics.length > 0
     ? `### Extracted JS Scroll, Observer & 3D Setup\n${motionMechanics
         .map((m) => `#### ${m.kind} (\`${m.source}\`)\n\`\`\`js\n${m.snippet}\n\`\`\``)
         .join('\n\n')}`
     : '';
 
-  // Section-by-Section Blueprint
+  const anatomyMd = anatomySnippets.length > 0
+    ? anatomySnippets
+        .map((s) => {
+          const cssPart = s.css ? `\n\`\`\`css\n${s.css}\n\`\`\`` : '';
+          return `### ${s.title}\n\`\`\`html\n${s.html}\n\`\`\`${cssPart}`;
+        })
+        .join('\n\n')
+    : '*(Inspect `2-nextjs-app/components/*.tsx` for extracted JSX component structures.)*';
+
   const sectionBlueprints = components
     .map((c, idx) => {
-      const snippetBlock = c.jsxSnippet
-        ? `\n\`\`\`tsx\n${c.jsxSnippet}\n\`\`\``
-        : '';
+      const snippetBlock = c.jsxSnippet ? `\n\`\`\`tsx\n${c.jsxSnippet}\n\`\`\`` : '';
       return `### ${idx + 1}. \`<${c.name} />\` — ${c.layoutPattern || c.summary}
 - **Root Tag & Selector:** \`<${c.tag}>\` (\`${c.summary}\`)
-- **Component File:** \`2-nextjs-app/components/${c.name}.tsx\`
-- **Recreation Guidance:** Preserve the structural hierarchy, spacing rhythm, and surface classes below while swapping in original copy and media.${snippetBlock}`;
+- **Component File:** \`2-nextjs-app/components/${c.name}.tsx\`${snippetBlock}`;
     })
     .join('\n\n');
 
@@ -1799,9 +2063,14 @@ function buildSkillMarkdown({
         .join('\n\n')
     : '';
 
+  const primaryType = profile.typographyRoles?.[0];
+  const trackingNote = primaryType?.letterSpacing && primaryType.letterSpacing !== 'normal'
+    ? `\`${primaryType.fontFamily}\` with tight heading tracking (\`${primaryType.letterSpacing}\` on H1 at \`${primaryType.fontSize}\`)`
+    : `\`${cssInfo.fonts?.[0] || primaryType?.fontFamily || 'System UI'}\``;
+
   return `---
 name: ${slug}-design-system
-description: Deep architectural blueprint, exact asset map, CSS layout/animation snippets, and component structure extracted from ${pageTitle} (${targetUrl}).
+description: Computed architecture, surface polarity (${profile.defaultTheme}), shape grammar, spatial layout, component anatomy, and AI agent generation contract for ${pageTitle} (${targetUrl}).
 ---
 
 # ${pageTitle} — Architectural Design & Motion Skill
@@ -1811,6 +2080,7 @@ Use this blueprint when building components, landing pages, or motion sequences 
 ## 1. Architecture & Asset Map
 
 - **Source Domain:** \`${host}\` (\`${targetUrl}\`)
+- **Default Theme:** \`${profile.defaultTheme}\` (canvas luminance \`${profile.canvasLuminance}\`)
 - **Detected Technologies:** ${stack.length > 0 ? stack.join(', ') : 'Semantic HTML / CSS / JavaScript'}
 - **Captured Assets:** ${imageCount} images, ${fontCount} fonts, ${videoCount} videos${threeDCount > 0 ? `, ${threeDCount} 3D/WASM/Lottie` : ''}${scriptCount > 0 ? `, ${scriptCount} JS bundles` : ''}${stylesheetCount > 0 ? `, ${stylesheetCount} stylesheets` : ''}
 - **Directory Mapping:**
@@ -1829,7 +2099,18 @@ ${fontFaceBlock}
 ### Videos, 3D & WASM Assets (${videoCount + threeDCount} files)
 ${media3dMd}
 
-## 2. Visual Design System & Actual CSS Snippets
+## 2. Computed Surface Polarity & Layer Stack
+
+- **Default Theme:** **${profile.defaultTheme}** (\`${ls.canvasBackground}\`)
+
+| Layer | Rendered Value (Hex / RGB) | Role |
+| --- | --- | --- |
+| **Canvas Background** | \`${ls.canvasBackground}\` | Root viewport & main canvas ground |
+| **Card Surface** | \`${ls.cardSurface}\` | Structural cards & bento cells |
+| **Elevated Surface** | \`${ls.elevatedSurface}\` | Sticky header, dialogs & popovers |
+| **Primary Text** | \`${ls.primaryText}\` | Hero headlines & high-contrast copy |
+| **Secondary Text** | \`${ls.secondaryText}\` | Muted descriptions, captions & metadata |
+| **Hairline Border** | \`${ls.hairlineBorder}\` | Dividers, grid cell seams & outlines |
 
 ### Brand Color Palette & Roles
 ${colorRoles}
@@ -1846,13 +2127,33 @@ ${fontLines}
 
 ${typeScaleBlock}
 
-### Border Radii Tokens
-${radiiLines}
+## 3. Geometric Shape & Border Architecture
+
+- **Shape Grammar:** ${shapeGrammarSummary}
+
+| Element Category | Dominant Radius | Border Treatment | Elevation / Box Shadow |
+| --- | --- | --- | --- |
+| **Containers / Cards / Grid Cells** | \`${cardTopRadius}\` | \`${cardTopBorder}\` | \`${cardTopShadow}\` |
+| **Buttons / Pills / Badges** | \`${btnTopRadius}\` | \`${btnTopBorder}\` | \`${btnTopShadow}\` |
+| **Inputs / Controls** | \`${inputTopRadius}\` | \`${inputTopBorder}\` | \`${inputTopShadow}\` |
+
+### Anti-Patterns / Do Not
+${antiPatterns.map((a) => `- ${a}`).join('\n')}
+
+## 4. Spatial Grid, Layout Ratios & Decorative Layering
+
+- **Container Max-Width:** ${maxWidthSummary}
+- **Section Padding Rhythm:** ${sectionPadSummary}
+
+### Grid Patterns
+${gridSummary}
+
+### Decorative CSS Layering
+${decorativeBlock}
 
 ${layoutSnippetsBlock}
 
-## 3. Motion, Animation & Interaction Mechanics
-
+### Motion, Animation & Interaction Mechanics
 - **Motion & 3D Stack:** ${motionLibs.length > 0 ? motionLibs.join(', ') : 'CSS transitions, transforms & scroll reveals'}
 
 ${easingsMd}
@@ -1863,18 +2164,21 @@ ${transitionsMd}
 
 ${jsMotionMd}
 
-## 4. Section-by-Section Blueprint
+## 5. Sanitized Component Anatomy Snippets
 
+${anatomyMd}
+
+### Full Section Blueprint
 ${sectionBlueprints}${subRouteBlueprintsBlock}
 
-## 5. Ready-to-Use AI Agent Execution Instructions
+## 6. Agent Generation Contract
 
-When building a new site or redesigning an existing project with this skill (Antigravity, Claude Code, Cursor):
-1. **Load Tokens & Fonts First:** Copy the \`:root\` CSS variables and \`@font-face\` declarations from Section 2 into \`app/globals.css\` (or your global stylesheet) and place local font files in \`public/fonts/\`.
-2. **Enforce Palette Discipline:** Use the exact hex tokens and role mappings above—avoid substituting generic Tailwind slate/blue defaults.
-3. **Replicate Layout Mechanics:** Apply the extracted CSS Grid/Flexbox, sticky header, and surface/glass rules from Section 2 verbatim or translate them 1:1 to Tailwind utility classes.
-4. **Match Motion Physics:** Reuse the exact \`cubic-bezier(...)\` curves, \`@keyframes\`, and IntersectionObserver/scroll patterns in Section 3; keep \`reactStrictMode: false\` if mounting WebGL/Three.js canvases.
-5. **Compose Sections in Order:** Follow the Section 4 blueprint (\`${components.map((c) => c.name).join(' → ')}\`), replacing copy and media with original content while preserving visual rhythm and contrast.
+Every downstream coding agent reading this blueprint (including via \`get_site_skill\`) MUST adhere to these exact constraints:
+1. **Default Theme Polarity:** Build in **${profile.defaultTheme}** mode by default with canvas background \`${ls.canvasBackground}\`, primary text \`${ls.primaryText}\`, secondary text \`${ls.secondaryText}\`, and hairline dividers \`${ls.hairlineBorder}\`.
+2. **Radius & Border Discipline:** Keep structural containers/grid cells at \`${cardTopRadius}\` (\`${cardTopBorder}\`, shadow \`${cardTopShadow}\`), buttons at \`${btnTopRadius}\`, and inputs at \`${inputTopRadius}\`. Follow every rule in Section 3's **Anti-Patterns / Do Not**.
+3. **Typography & Tracking:** Use ${trackingNote} with the exact size/line-height scale in Section 2 and font files from \`2-nextjs-app/public/fonts/\`.
+4. **Layout Geometry & Decoratives:** Constrain main sections to ${maxWidthSummary}, preserve the section rhythm (${sectionPadSummary}), and carry over any extracted radial/conic gradients, backdrop blur, or 1px hairline details in Section 4.
+5. **Motion & Canvas Safety:** Reuse Section 4's exact \`cubic-bezier(...)\` curves and \`@keyframes\`; keep \`reactStrictMode: false\` whenever mounting Three.js or WebGL canvases.
 `;
 }
 
@@ -1915,6 +2219,7 @@ export async function generateFrameworkExports({
   hydratedHtml = '',
   pages = null,
   manifest,
+  computedDesignSystem = null,
   onStatus,
   onLog
 }) {
@@ -2874,6 +3179,8 @@ declare module 'react' {
 
   const tourMd = buildTourMarkdown({ targetUrl, stack, cssInfo, components, imageCount, fontCount });
   const claudeMd = buildClaudeMarkdown({ targetUrl, stack, components });
+  const designProfile = buildEffectiveDesignProfile(computedDesignSystem, cssInfo);
+  const anatomySnippets = extractSanitizedAnatomySnippets($componentDom, cssInfo);
   const skillMd = buildSkillMarkdown({
     targetUrl,
     pageTitle,
@@ -2889,7 +3196,9 @@ declare module 'react' {
     stylesheetCount,
     assetInventory,
     motionMechanics,
-    routeBlueprints
+    routeBlueprints,
+    designProfile,
+    anatomySnippets
   });
   const nextReadmeMd = buildNextReadme({ targetUrl });
 

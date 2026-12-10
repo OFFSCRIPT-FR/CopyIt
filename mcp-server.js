@@ -177,6 +177,7 @@ async function executeLocalCapture({ url, preset = 'nextjs', fullSite = false })
     hydratedHtml: captureResult.hydratedHtml,
     pages: captureResult.pages,
     manifest: captureResult.manifest,
+    computedDesignSystem: captureResult.computedDesignSystem || null,
     onStatus: (_st, msg) => {
       if (msg) log(msg);
     },

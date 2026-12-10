@@ -311,6 +311,7 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
         hydratedHtml: captureResult.hydratedHtml,
         pages: captureResult.pages,
         manifest: captureResult.manifest,
+        computedDesignSystem: captureResult.computedDesignSystem || null,
         onStatus: (status, msg) => setStatus(job, status, msg),
         onLog: (line) => appendLog(job, line)
       });
