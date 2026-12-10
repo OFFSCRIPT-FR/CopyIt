@@ -3,10 +3,14 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
+import updaterPkg from 'electron-updater';
 import { startCopyItServer } from '../src/server/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
+const INSTALL_COUNTER_URL =
+  process.env.COPYIT_INSTALL_COUNTER_URL ||
+  'https://abacus.jasoncameron.dev/hit/copyit-offscript-fr/unique-installs';
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -17,6 +21,84 @@ if (!gotLock) {
 let mainWindow = null;
 let splashWindow = null;
 let serverHandle = null;
+let manualUpdateCheck = false;
+let updaterInstance = null;
+
+function sendUpdateStatus(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('copyit:update-status', {
+      ...payload,
+      manual: manualUpdateCheck
+    });
+  }
+}
+
+function getAutoUpdater() {
+  if (!updaterInstance) {
+    updaterInstance = updaterPkg.autoUpdater;
+    updaterInstance.autoDownload = false;
+    updaterInstance.autoInstallOnAppQuit = true;
+
+    updaterInstance.on('checking-for-update', () => {
+      sendUpdateStatus({ state: 'checking' });
+    });
+    updaterInstance.on('update-available', (info) => {
+      sendUpdateStatus({
+        state: 'available',
+        version: info?.version || '',
+        releaseName: info?.releaseName || ''
+      });
+    });
+    updaterInstance.on('update-not-available', (info) => {
+      sendUpdateStatus({
+        state: 'not-available',
+        version: info?.version || app.getVersion()
+      });
+    });
+    updaterInstance.on('download-progress', (progress) => {
+      sendUpdateStatus({
+        state: 'downloading',
+        percent: Math.round(Number(progress?.percent) || 0)
+      });
+    });
+    updaterInstance.on('update-downloaded', (info) => {
+      sendUpdateStatus({
+        state: 'downloaded',
+        version: info?.version || ''
+      });
+    });
+    updaterInstance.on('error', (err) => {
+      sendUpdateStatus({
+        state: 'error',
+        message: err?.message || String(err)
+      });
+    });
+  }
+  return updaterInstance;
+}
+
+async function recordUniqueInstallOnce() {
+  if (!app.isPackaged) return;
+  const flagPath = path.join(app.getPath('userData'), '.installed');
+  if (fs.existsSync(flagPath)) return;
+
+  try {
+    const res = await fetch(INSTALL_COUNTER_URL, {
+      method: 'GET',
+      signal: AbortSignal.timeout(4500)
+    });
+    if (res.ok) {
+      await fsp.mkdir(path.dirname(flagPath), { recursive: true });
+      await fsp.writeFile(
+        flagPath,
+        JSON.stringify({ version: app.getVersion(), installedAt: new Date().toISOString() }),
+        'utf8'
+      );
+    }
+  } catch {
+    // Non-blocking silent install ping; retries on next packaged launch until acknowledged
+  }
+}
 
 function getIconPath() {
   const ico = path.join(ROOT_DIR, 'build', 'icon.ico');
@@ -89,9 +171,8 @@ function createMainWindow(targetUrl) {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http://127.0.0.1:')) {
-      return { action: 'allow' };
-    }
+    // Launch both local live previews (http://127.0.0.1:.../preview/...) and external links
+    // in the system browser so WebGL/canvas clones run at full speed without Electron child-window lag.
     if (/^https?:\/\//i.test(url)) {
       shell.openExternal(url).catch(() => {});
     }
@@ -208,6 +289,41 @@ ipcMain.handle('copyit:pick-folder', async () => {
   return { canceled: false, ok: true, dataDir: chosenDir };
 });
 
+ipcMain.handle('copyit:update-check', async () => {
+  manualUpdateCheck = true;
+  if (!app.isPackaged) {
+    sendUpdateStatus({ state: 'not-available', version: app.getVersion() });
+    return { ok: true, packaged: false, version: app.getVersion() };
+  }
+  try {
+    const res = await getAutoUpdater().checkForUpdates();
+    return { ok: true, updateInfo: res?.updateInfo || null };
+  } catch (err) {
+    sendUpdateStatus({ state: 'error', message: err?.message || String(err) });
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('copyit:update-download', async () => {
+  manualUpdateCheck = true;
+  if (!app.isPackaged) {
+    return { ok: false, error: 'Updates require a packaged release build.' };
+  }
+  try {
+    await getAutoUpdater().downloadUpdate();
+    return { ok: true };
+  } catch (err) {
+    sendUpdateStatus({ state: 'error', message: err?.message || String(err) });
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('copyit:update-install', () => {
+  if (!app.isPackaged) return false;
+  getAutoUpdater().quitAndInstall();
+  return true;
+});
+
 app.whenReady().then(async () => {
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.offscript.copyit');
@@ -216,6 +332,14 @@ app.whenReady().then(async () => {
   const initialDataDir = readConfiguredDataDir();
   serverHandle = await startCopyItServer({ port: 3000, dataDir: initialDataDir });
   createMainWindow(serverHandle.url);
+
+  void recordUniqueInstallOnce();
+  if (app.isPackaged) {
+    setTimeout(() => {
+      manualUpdateCheck = false;
+      getAutoUpdater().checkForUpdates().catch(() => {});
+    }, 2500);
+  }
 });
 
 app.on('window-all-closed', () => {

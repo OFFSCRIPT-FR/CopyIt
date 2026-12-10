@@ -18,7 +18,7 @@
         <img src="./logo.png" alt="CopyIt" width="16" height="16" />
       </span>
       <span class="desktop-title-name">CopyIt</span>
-      <span class="desktop-version-pill tabular-nums" id="desktop-version-badge">v1.0.0</span>
+      <button type="button" class="desktop-version-pill tabular-nums" id="desktop-version-badge" title="Check for updates">v1.2.0</button>
     </div>
     <div class="desktop-titlebar-controls">
       <button type="button" class="win-ctrl-btn" id="btn-win-min" aria-label="Minimize window" title="Minimize">
@@ -130,6 +130,10 @@
       </div>
 
       <div class="sidebar-footer">
+        <div class="sidebar-engine-row" id="sidebar-browser-row" title="Active local Chromium engine">
+          <span class="sidebar-engine-dot" id="sidebar-browser-dot" aria-hidden="true"></span>
+          <span class="sidebar-engine-label" id="sidebar-browser-name">Detecting browser...</span>
+        </div>
         <div class="sidebar-storage-row">
           <span>Local Storage</span>
           <span class="tabular-nums" id="sidebar-storage-label">0.0 MB</span>
@@ -141,6 +145,15 @@
           <span class="tabular-nums" id="sidebar-temp-label">0.0 MB temp</span>
           <button type="button" class="btn-purge-inline" id="btn-purge-temp" disabled>Purge Temp</button>
         </div>
+        <button type="button" class="sidebar-mcp-btn" id="btn-copy-mcp" title="Copy ready-to-paste mcpServers JSON for Claude Desktop, Cursor, or Antigravity">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22v-5"></path>
+            <path d="M9 8V2"></path>
+            <path d="M15 8V2"></path>
+            <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path>
+          </svg>
+          <span>Copy MCP Config</span>
+        </button>
       </div>
     </aside>
 
@@ -167,12 +180,6 @@
           <div class="topbar-view-switch hidden" id="topbar-view-switch" role="tablist" aria-label="Clone Workspace View">
             <button type="button" class="topbar-switch-btn is-active" id="btn-nav-inspector" role="tab" aria-selected="true">Inspector</button>
             <button type="button" class="topbar-switch-btn" id="btn-nav-studio" role="tab" aria-selected="false">Skill Studio</button>
-          </div>
-
-          <div class="storage-pill" id="storage-pill" title="Total local clone storage used">
-            <span class="storage-dot" aria-hidden="true"></span>
-            <span class="tabular-nums" id="storage-total">0.0 MB</span>
-            <span class="storage-label">stored</span>
           </div>
 
           <button type="button" class="btn-icon-only" id="btn-theme-toggle" title="Toggle Dark / Light Mode" aria-label="Toggle Dark or Light Mode">
@@ -214,63 +221,11 @@
               <p class="hero-subtitle">Mirror static assets, scaffold a Next.js workspace, and extract design tokens, typography, and motion mechanics into an editable <code>SKILL.md</code>.</p>
             </div>
 
-            <!-- Overview KPI Metrics Row -->
-            <div class="kpi-row" aria-label="Workspace Metrics">
-              <div class="kpi-card">
-                <div class="kpi-head">
-                  <span class="kpi-label">Saved Clones</span>
-                  <span class="kpi-icon" aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                    </svg>
-                  </span>
-                </div>
-                <div class="kpi-value-row">
-                  <span class="kpi-value tabular-nums" id="kpi-clone-count">0</span>
-                  <span class="kpi-badge">Ready</span>
-                </div>
-              </div>
-
-              <div class="kpi-card">
-                <div class="kpi-head">
-                  <span class="kpi-label">Total Captured Assets</span>
-                  <span class="kpi-icon" aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                      <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                      <polyline points="21 15 16 10 5 21"></polyline>
-                    </svg>
-                  </span>
-                </div>
-                <div class="kpi-value-row">
-                  <span class="kpi-value tabular-nums" id="kpi-total-assets">0</span>
-                  <span class="kpi-badge">Images · Fonts · JS</span>
-                </div>
-              </div>
-
-              <div class="kpi-card">
-                <div class="kpi-head">
-                  <span class="kpi-label">Local Archive Footprint</span>
-                  <span class="kpi-icon" aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
-                      <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
-                      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
-                    </svg>
-                  </span>
-                </div>
-                <div class="kpi-value-row">
-                  <span class="kpi-value tabular-nums" id="kpi-disk-usage">0.0 MB</span>
-                  <span class="kpi-badge">100% Offline</span>
-                </div>
-              </div>
-            </div>
-
             <form class="capture-card" id="capture-form" novalidate>
-              <div class="url-bar-row">
+              <div class="command-bar">
                 <div class="url-input-wrap">
                   <span class="url-icon" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="2" y1="12" x2="22" y2="12"></line>
                       <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
@@ -285,6 +240,30 @@
                   </button>
                 </div>
 
+                <select id="preset-select" class="cmd-preset-select" aria-label="Capture Preset" title="Capture preset">
+                  <option value="auto" selected>Auto-Detect</option>
+                  <option value="standard">Standard / Static</option>
+                  <option value="nextjs-spa">Next.js / React SPA</option>
+                  <option value="webgl-3d">Heavy 3D WebGL</option>
+                  <option value="auth-dashboard">Dashboard / Logged-In</option>
+                </select>
+
+                <div class="cmd-scope-toggle" id="depth-pills" role="radiogroup" aria-label="Crawl Scope">
+                  <button type="button" class="cmd-scope-btn is-active" data-crawl-mode="single" role="radio" aria-checked="true" title="Captures only the exact target URL and its local assets">
+                    Single Page
+                  </button>
+                  <button type="button" class="cmd-scope-btn" data-crawl-mode="full" role="radio" aria-checked="false" title="Automatically discovers and crawls all reachable pages on the same hostname">
+                    Full Site
+                  </button>
+                </div>
+
+                <button type="button" class="cmd-gear-btn" id="btn-advanced-toggle" aria-expanded="false" aria-controls="advanced-panel" aria-label="Toggle Advanced Capture Controls" title="Advanced Capture Controls">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  </svg>
+                </button>
+
                 <button type="submit" class="btn btn-primary btn-capture" id="btn-start-clone">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
@@ -293,41 +272,7 @@
                 </button>
               </div>
 
-              <!-- Presets & Sample URLs Row -->
-              <div class="capture-meta-row">
-                <div class="preset-group" role="radiogroup" aria-label="Capture Preset">
-                  <span class="meta-label">Preset</span>
-                  <div class="preset-pills">
-                    <button type="button" class="preset-pill is-active" data-preset="standard" role="radio" aria-checked="true">
-                      Standard / Static
-                    </button>
-                    <button type="button" class="preset-pill" data-preset="nextjs-spa" role="radio" aria-checked="false">
-                      Next.js / React SPA
-                    </button>
-                    <button type="button" class="preset-pill" data-preset="webgl-3d" role="radio" aria-checked="false">
-                      Heavy 3D WebGL
-                    </button>
-                    <button type="button" class="preset-pill" data-preset="auth-dashboard" role="radio" aria-checked="false" title="Opens visible Chromium with persistent cookies and pauses so you can log in before capturing">
-                      Dashboard / Logged-In
-                    </button>
-                  </div>
-                </div>
-
-                <div class="preset-group" role="radiogroup" aria-label="Page Crawl Depth">
-                  <span class="meta-label">Page Depth</span>
-                  <div class="preset-pills" id="depth-pills">
-                    <button type="button" class="preset-pill depth-pill is-active" data-max-pages="1" role="radio" aria-checked="true">
-                      Single Page (1)
-                    </button>
-                    <button type="button" class="preset-pill depth-pill" data-max-pages="3" role="radio" aria-checked="false">
-                      Multi-Page (3)
-                    </button>
-                    <button type="button" class="preset-pill depth-pill" data-max-pages="5" role="radio" aria-checked="false">
-                      Full Nav (5)
-                    </button>
-                  </div>
-                </div>
-
+              <div class="command-bar-subrow">
                 <div class="sample-group">
                   <span class="meta-label">Samples</span>
                   <div class="sample-chips">
@@ -336,21 +281,11 @@
                     <button type="button" class="sample-chip" data-url="https://bruno-simon.com" data-preset="webgl-3d">bruno-simon.com</button>
                   </div>
                 </div>
+                <span class="advanced-summary" id="advanced-summary">Headless · Auto · 450ms</span>
               </div>
 
               <!-- Collapsible Advanced Capture Options -->
-              <div class="advanced-section">
-                <button type="button" class="advanced-toggle" id="btn-advanced-toggle" aria-expanded="false" aria-controls="advanced-panel">
-                  <span class="advanced-toggle-left">
-                    <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polyline points="9 18 15 12 9 6"></polyline>
-                    </svg>
-                    <span>Advanced Capture Controls</span>
-                  </span>
-                  <span class="advanced-summary" id="advanced-summary">Headless · Auto · 450ms</span>
-                </button>
-
-                <div class="advanced-panel" id="advanced-panel" hidden>
+              <div class="advanced-panel" id="advanced-panel" hidden>
                   <div class="advanced-grid">
                     <label class="toggle-card">
                       <div class="toggle-info">
@@ -390,10 +325,17 @@
                         <button type="button" class="seg-btn" data-pacing="850" role="radio" aria-checked="false">850ms</button>
                       </div>
                     </div>
+
+                    <div class="max-pages-card" id="max-pages-card">
+                      <div class="toggle-info">
+                        <span class="toggle-title">Max Pages Safety Cap</span>
+                        <span class="toggle-desc">Limit for Full Site mode to prevent infinite loops</span>
+                      </div>
+                      <input type="number" id="opt-max-pages" class="max-pages-input tabular-nums" min="2" max="500" step="1" value="100" aria-label="Max Pages Safety Cap" />
+                    </div>
                   </div>
                 </div>
-              </div>
-            </form>
+              </form>
           </div>
 
           <!-- Recent Clones Overview Cards -->

@@ -165,18 +165,19 @@ export function rewriteHtml({
 
   // Rewrite internal <a href="..."> pointing to captured static sub-routes for offline navigation
   if (routeStaticMap && routeStaticMap.size > 0) {
-    let baseOrigin = '';
+    let baseHostname = '';
     try {
-      baseOrigin = new URL(baseUrl).origin;
+      baseHostname = new URL(baseUrl).hostname;
     } catch {}
     const fromDir = path.posix.dirname(fromHtmlRel || 'index.html');
 
     $('a[href]').each((_, el) => {
       const rawHref = ($(el).attr('href') || '').trim();
-      if (!rawHref || rawHref.startsWith('#') || /^(?:javascript|mailto|tel):/i.test(rawHref)) return;
+      if (!rawHref || rawHref.startsWith('#') || /^(?:javascript|mailto|tel|data|blob):/i.test(rawHref)) return;
       try {
         const parsed = new URL(rawHref, baseUrl);
-        if (baseOrigin && parsed.origin !== baseOrigin) return;
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+        if (baseHostname && parsed.hostname !== baseHostname) return;
         const cleanPath = (parsed.pathname || '/').replace(/\/+$/, '') || '/';
         const targetStaticRel = routeStaticMap.get(cleanPath);
         if (!targetStaticRel) return;
@@ -188,6 +189,75 @@ export function rewriteHtml({
       } catch {}
     });
   }
+
+  // Rewrite inline executable <script> / <script type="module"> asset & dynamic import() paths
+  const inlineAssetMap = new Map();
+  let parsedBaseOrigin = '';
+  try {
+    parsedBaseOrigin = new URL(baseUrl).origin;
+  } catch {}
+  for (const entry of manifest.values()) {
+    const localRef = `${assetPrefix}${entry.localPath}`;
+    if (entry.url) inlineAssetMap.set(entry.url, localRef);
+    try {
+      const u = new URL(entry.url);
+      if (u.origin === parsedBaseOrigin && u.pathname && u.pathname !== '/') {
+        const hasExt = /\.[a-zA-Z0-9]{1,8}$/.test(u.pathname);
+        if (hasExt) {
+          const withQuery = u.pathname + u.search;
+          if (!inlineAssetMap.has(withQuery)) inlineAssetMap.set(withQuery, localRef);
+          if (!inlineAssetMap.has(u.pathname)) inlineAssetMap.set(u.pathname, localRef);
+        }
+      }
+    } catch {}
+  }
+
+  const hasIntroLoaderInDom =
+    $('.app-loader, #__nuxt-loader, .preloader, .page-loader').length > 0;
+  if (!hasIntroLoaderInDom) {
+    $('html, body').removeClass('is-loading is-landing lenis-stopped');
+  }
+
+  const INLINE_QUOTED_ASSET_RE =
+    /(['"`])((?:https?:\/\/|\/\/|\/)[^'"`\n\r\\]{2,240}\.[a-zA-Z0-9]{1,8}(?:\?[^'"`\n\r\\]*)?)\1/g;
+
+  $('script:not([src])').each((_, el) => {
+    const rawType = ($(el).attr('type') || '').trim().toLowerCase();
+    if (
+      rawType &&
+      rawType !== 'text/javascript' &&
+      rawType !== 'application/javascript' &&
+      rawType !== 'module'
+    ) {
+      return;
+    }
+    let code = $(el).html();
+    if (!code || !code.trim()) return;
+
+    let changed = false;
+    if (!hasIntroLoaderInDom && /classList\.add\(\s*['"]is-loading['"]\s*\)/.test(code)) {
+      code = code.replace(/classList\.add\(\s*(['"])is-loading\1\s*\)/g, "classList.remove($1is-loading$1)");
+      changed = true;
+    }
+
+    const nextCode = code
+      .replace(INLINE_QUOTED_ASSET_RE, (full, quote, candidate) => {
+        const hit = inlineAssetMap.get(candidate) || mapUrl(candidate);
+        if (!hit) return full;
+        changed = true;
+        return `${quote}${hit}${quote}`;
+      })
+      .replace(/url\((['"]?)([^'")]+)\1\)/gi, (full, q, rawU) => {
+        const hit = inlineAssetMap.get(rawU) || mapUrl(rawU);
+        if (!hit) return full;
+        changed = true;
+        return `url(${q}${hit}${q})`;
+      });
+
+    if (changed) {
+      $(el).html(nextCode);
+    }
+  });
 
   // Inject runtime interceptor shim as the VERY FIRST element inside <head>
   const shimTag = `<script src="${shimPath}"></script>`;

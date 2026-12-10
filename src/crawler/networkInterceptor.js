@@ -60,6 +60,7 @@ export function createNetworkInterceptor({
     status: null,
     locked: false
   };
+  const navHtmlByUrl = new Map(); // canonicalUrl -> raw SSR HTML received during session
   let totalBytes = 0;
 
   async function ensureParentDir(absFilePath) {
@@ -254,6 +255,9 @@ export function createNetworkInterceptor({
           const docTask = (async () => {
             try {
               const text = await response.text();
+              if (text && text.length > 0 && navHtmlByUrl.size < 20) {
+                navHtmlByUrl.set(canonicalUrl, text);
+              }
               mainDocument = {
                 url: canonicalUrl,
                 html: text,
@@ -269,6 +273,19 @@ export function createNetworkInterceptor({
           trackPromise(docTask);
           return;
         }
+      }
+
+      // Record raw navigation HTML even when rootLockDeferred is active (e.g. Visible Browser manual trigger)
+      if (isMainNavDoc && isHtmlContent && status === 200 && navHtmlByUrl.size < 20) {
+        const navRecordTask = (async () => {
+          try {
+            const text = await response.text();
+            if (text && text.length > 0) {
+              navHtmlByUrl.set(canonicalUrl, text);
+            }
+          } catch {}
+        })();
+        trackPromise(navRecordTask);
       }
 
       // Skip saving non-root navigation HTML or already-captured URLs unless it's a subpage/prefetch asset
@@ -401,6 +418,16 @@ export function createNetworkInterceptor({
     setTargetUrl,
     getPendingRequestCount: () => pendingNetworkRequests.size,
     getMainDocument: () => mainDocument,
+    getCapturedHtmlForUrl: (lookupUrl) => {
+      const key = canonicalLookupKey(lookupUrl);
+      if (navHtmlByUrl.has(key)) return navHtmlByUrl.get(key);
+      // Fallback match ignoring trailing slash difference
+      const cleanNoSlash = key.replace(/\/+$/, '');
+      for (const [k, v] of navHtmlByUrl.entries()) {
+        if (k.replace(/\/+$/, '') === cleanNoSlash) return v;
+      }
+      return null;
+    },
     getManifest: () => manifest,
     getStats: () => ({ assetCount: manifest.size, totalBytes })
   };

@@ -89,7 +89,7 @@ export function createPreviewRouter(jobQueue) {
   // Ensure trailing slash on /preview/:jobId so relative ./_assets/ paths resolve cleanly
   router.get('/:jobId', (req, res, next) => {
     if (!req.originalUrl.endsWith('/')) {
-      return res.redirect(301, `${req.originalUrl}/`);
+      return res.redirect(302, `${req.originalUrl}/`);
     }
     return next();
   });

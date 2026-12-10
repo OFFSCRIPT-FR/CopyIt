@@ -490,7 +490,14 @@ if (!scope.__COPYIT_WORKER_SHIM__) {
     };
   }
 
-  // Intercept Element.prototype.setAttribute for React/Next.js/Vite dynamic <link>/<script>/<img> creation
+  function rewriteCssUrls(css) {
+    if (!css || typeof css !== 'string' || css.indexOf('url(') === -1) return css;
+    return css.replace(/url\\((['"]?)([^'"\\)]+)\\1\\)/gi, function (_, q, u) {
+      return 'url(' + q + resolveMappedUrl(u) + q + ')';
+    });
+  }
+
+  // Intercept Element.prototype.setAttribute for React/Next.js/Vite dynamic <link>/<script>/<img>/style creation
   var nativeSetAttribute = Element.prototype.setAttribute;
   if (nativeSetAttribute) {
     Element.prototype.setAttribute = function (name, value) {
@@ -502,6 +509,8 @@ if (!scope.__COPYIT_WORKER_SHIM__) {
             value = 'data:text/javascript,';
           } else if (attr === 'src' || attr === 'poster' || (attr === 'href' && tag !== 'a')) {
             value = resolveMappedUrl(value);
+          } else if (attr === 'style') {
+            value = rewriteCssUrls(value);
           } else if (attr === 'srcset' || attr === 'imagesrcset') {
             value = value.split(',').map(function (entry) {
               var parts = entry.trim().split(/\\s+/);
@@ -513,6 +522,57 @@ if (!scope.__COPYIT_WORKER_SHIM__) {
       } catch (_) {}
       return nativeSetAttribute.call(this, name, value);
     };
+  }
+
+  if (typeof CSSStyleDeclaration !== 'undefined' && CSSStyleDeclaration.prototype) {
+    var nativeSetProperty = CSSStyleDeclaration.prototype.setProperty;
+    if (nativeSetProperty) {
+      CSSStyleDeclaration.prototype.setProperty = function (prop, val, priority) {
+        if (typeof val === 'string') val = rewriteCssUrls(val);
+        return nativeSetProperty.call(this, prop, val, priority);
+      };
+    }
+    var cssTextDesc = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText');
+    if (cssTextDesc && cssTextDesc.set && cssTextDesc.get) {
+      Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', {
+        configurable: true,
+        enumerable: cssTextDesc.enumerable,
+        get: function () { return cssTextDesc.get.call(this); },
+        set: function (val) { return cssTextDesc.set.call(this, rewriteCssUrls(val)); }
+      });
+    }
+    [['backgroundImage', 'background-image'], ['background', 'background']].forEach(function (pair) {
+      var camel = pair[0];
+      var kebab = pair[1];
+      var existing = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, camel);
+      Object.defineProperty(CSSStyleDeclaration.prototype, camel, {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+          return existing && existing.get ? existing.get.call(this) : this.getPropertyValue(kebab);
+        },
+        set: function (val) {
+          var next = typeof val === 'string' ? rewriteCssUrls(val) : val;
+          if (existing && existing.set) return existing.set.call(this, next);
+          return nativeSetProperty.call(this, kebab, next);
+        }
+      });
+    });
+  }
+
+  var textContentDesc = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+  if (textContentDesc && textContentDesc.set && textContentDesc.get) {
+    Object.defineProperty(Node.prototype, 'textContent', {
+      configurable: true,
+      enumerable: textContentDesc.enumerable,
+      get: function () { return textContentDesc.get.call(this); },
+      set: function (val) {
+        if (typeof val === 'string' && this && this.nodeType === 1 && this.tagName === 'STYLE') {
+          val = rewriteCssUrls(val);
+        }
+        return textContentDesc.set.call(this, val);
+      }
+    });
   }
 
   // Guard history.pushState / replaceState so cross-origin URLs normalize cleanly without breaking assets

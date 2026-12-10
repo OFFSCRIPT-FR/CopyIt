@@ -15,6 +15,20 @@ function createAbortError(message = 'Capture cancelled.') {
   return err;
 }
 
+function hasSubstantialSsrBody(html) {
+  if (!html || typeof html !== 'string') return false;
+  const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+  const bodyHtml = bodyMatch ? bodyMatch[1] : html;
+  const visibleText = bodyHtml
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const structureCount = (bodyHtml.match(/<(?:header|main|section|article|footer|nav|h1|h2|div\s+class="app-loader)/gi) || []).length;
+  return visibleText.length >= 200 || structureCount >= 5;
+}
+
 /**
  * Runs the complete browser capture phase for a target URL.
  * Supports Headful mode where the user can solve Cloudflare/logins manually
@@ -37,9 +51,15 @@ export async function captureWebsite({
     scrollStepDelayMs = 450,
     timeoutMs = 180_000,
     snapshotDomFallback = false,
+    crawlMode = 'single',
     maxPages = 1,
     persistentProfileDir = null
   } = options;
+
+  const effectiveCrawlMode = crawlMode === 'full' || Number(maxPages) > 1 ? 'full' : 'single';
+  const effectiveMaxPages = effectiveCrawlMode === 'full'
+    ? Math.max(2, Math.min(500, Number(maxPages) || 100))
+    : 1;
 
   let browser;
   let context;
@@ -208,12 +228,18 @@ export async function captureWebsite({
     throwIfAborted();
 
     const mainDoc = interceptor.getMainDocument();
-    let htmlContent = mainDoc.html || '';
+    const rawNavForFinalUrl = interceptor.getCapturedHtmlForUrl?.(finalUrl) || '';
+    let htmlContent = mainDoc.html || rawNavForFinalUrl || '';
     const hydratedHtml = await page.content().catch(() => '');
 
-    // Never let prefetches overwrite locked root HTML; however, if the user manually triggered
-    // capture after logging in (or Snapshot Scrolled DOM was requested), always prefer the live hydrated DOM.
-    if (!htmlContent || snapshotDomFallback || manualTriggerUsed) {
+    // Never let prefetches overwrite locked root HTML; when Snapshot Scrolled DOM is requested,
+    // or when manual trigger landed on a CSR/authenticated view whose raw HTML is an empty shell,
+    // use the live hydrated DOM. Preserve pristine SSR HTML (including intro loaders) when rich.
+    if (
+      !htmlContent ||
+      snapshotDomFallback ||
+      (manualTriggerUsed && !hasSubstantialSsrBody(htmlContent))
+    ) {
       if (hydratedHtml) {
         htmlContent = hydratedHtml;
       }
@@ -231,12 +257,13 @@ export async function captureWebsite({
     const primaryTitle = await page.title().catch(() => '');
     const primaryRoutePath = normalizeRoutePath(resolvedBaseUrl) || '/';
 
-    // Multi-page route crawl (if maxPages > 1)
+    // Full-site same-hostname route crawl (when crawlMode === 'full' or maxPages > 1)
     const subPages = await crawlDiscoveredRoutes({
       page,
       interceptor,
       primaryUrl: resolvedBaseUrl,
-      maxPages,
+      crawlMode: effectiveCrawlMode,
+      maxPages: effectiveMaxPages,
       scrollStepDelayMs,
       snapshotDomFallback,
       onStatus,

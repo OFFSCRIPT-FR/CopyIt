@@ -596,6 +596,7 @@ const BOOLEAN_ATTRS = new Set([
   'selected',
   'multiple',
   'itemscope',
+  'inert',
   'disablepictureinpicture',
   'disableremoteplayback'
 ]);
@@ -606,6 +607,9 @@ const NUMERIC_JSX_ATTRS = new Set([
   'rowSpan',
   'maxLength',
   'minLength',
+  'aria-valuenow',
+  'aria-valuemin',
+  'aria-valuemax',
   'aria-level',
   'aria-posinset',
   'aria-setsize',
@@ -1945,6 +1949,11 @@ export async function generateFrameworkExports({
   const importMaps = [];
   const headShaderScripts = [];
   const collectedScripts = [];
+  const rawInlineModules = [];
+  let nuxtConfigInline = '';
+  let nuxtDataJson = '';
+  let nuxtDataSrc = '';
+  let nuxtEntryUrl = '';
   let skippedNextRuntime = false;
   $('head script, body script').each((_, el) => {
     const rawSrc = $(el).attr('src');
@@ -1954,13 +1963,26 @@ export async function generateFrameworkExports({
     const inlineCode = !src ? $(el).html() || '' : '';
     const lowerType = type.trim().toLowerCase();
 
+    if ($(el).attr('id') === '__NUXT_DATA__' || $(el).attr('data-nuxt-data')) {
+      nuxtDataJson = inlineCode || '[]';
+      const rawDataSrc = $(el).attr('data-src');
+      if (rawDataSrc) {
+        nuxtDataSrc = resolvePublicAssetRef(rawDataSrc, localPathToPublic, null, false, urlToPublic);
+      }
+      return;
+    }
+
     if (lowerType === 'importmap' && inlineCode.trim()) {
       try {
         const parsedMap = JSON.parse(inlineCode);
         if (parsedMap.imports && typeof parsedMap.imports === 'object') {
           for (const [k, v] of Object.entries(parsedMap.imports)) {
             if (typeof v === 'string') {
-              parsedMap.imports[k] = resolvePublicAssetRef(v, localPathToPublic, null, false, urlToPublic);
+              const resolved = resolvePublicAssetRef(v, localPathToPublic, null, false, urlToPublic);
+              parsedMap.imports[k] = resolved;
+              if (k === '#entry' && resolved.includes('/_nuxt/')) {
+                nuxtEntryUrl = resolved;
+              }
             }
           }
         }
@@ -1978,7 +2000,24 @@ export async function generateFrameworkExports({
       return;
     }
 
-    if (src && (src.includes('/_next/static/') || src.includes('/_app/immutable/'))) {
+    if (!src && inlineCode.includes('window.__NUXT__')) {
+      nuxtConfigInline = inlineCode;
+    }
+    if (!src && lowerType === 'module' && (inlineCode.includes('/_nuxt/') || inlineCode.includes('#entry'))) {
+      rawInlineModules.push(
+        inlineCode
+          .replace(/(["'`(])\.\/_assets\//g, '$1/_assets/')
+          .replace(/(["'`(])\.\/_clone\//g, '$1/_clone/')
+      );
+    }
+    if (src && src.includes('/_nuxt/') && !nuxtEntryUrl) {
+      nuxtEntryUrl = src;
+    }
+
+    if (
+      (src && (src.includes('/_next/static/') || src.includes('/_app/immutable/') || src.includes('/_nuxt/'))) ||
+      (!src && (inlineCode.includes('/_nuxt/') || inlineCode.includes('window.__nuxt')))
+    ) {
       skippedNextRuntime = true;
     }
     if (isSkippedScriptForNextApp(src, type, inlineCode)) return;
@@ -2256,14 +2295,47 @@ export default nextConfig;
   const bodyStyleProp = bodyStyleKeys.length > 0
     ? ` style={${JSON.stringify(bodyStyle)}${bodyHasCssVars ? ' as CSSProperties' : ''}}`
     : '';
-  const bodyClassProp = bodyClass ? ` className=${JSON.stringify(bodyClass)}` : '';
-  const htmlClassProp = htmlClass ? ` className=${JSON.stringify(htmlClass)}` : '';
+  const hasIntroLoaderInComponentDom =
+    $componentDom('.app-loader, #__nuxt-loader, .preloader, .page-loader').length > 0;
+  const cleanHtmlClass = hasIntroLoaderInComponentDom
+    ? htmlClass
+    : htmlClass.replace(/\b(?:is-loading|is-landing|lenis-stopped)\b/g, '').replace(/\s+/g, ' ').trim();
+  const cleanBodyClass = hasIntroLoaderInComponentDom
+    ? bodyClass
+    : bodyClass.replace(/\b(?:is-loading|is-landing|lenis-stopped)\b/g, '').replace(/\s+/g, ' ').trim();
+  const bodyClassProp = cleanBodyClass ? ` className=${JSON.stringify(cleanBodyClass)}` : '';
+  const htmlClassProp = cleanHtmlClass ? ` className=${JSON.stringify(cleanHtmlClass)}` : '';
   const htmlDataProps = formatDataAttrs($componentDom('html').attr());
   const bodyDataProps = formatDataAttrs($componentDom('body').attr());
   const layoutReactTypes = bodyHasCssVars ? 'CSSProperties, ReactNode' : 'ReactNode';
 
+  // Detect Nuxt SSR interactive runtime (#__nuxt + captured _nuxt entry + SSR payload)
+  const isNuxtSsrRuntime =
+    !isMultiRoute &&
+    $('#__nuxt').length > 0 &&
+    Boolean(nuxtEntryUrl) &&
+    Boolean(nuxtDataJson);
+
+  let ssrMarkupTs = '';
+  let nuxtHasLoaderInSsr = false;
+  if (isNuxtSsrRuntime) {
+    const $ssrBody = $('body').clone();
+    $ssrBody.find('script').remove();
+    const ssrRawInner = ($ssrBody.html() || '')
+      .replace(/(["'`(\s=])\.\/_assets\//g, '$1/_assets/')
+      .replace(/(["'`(\s=])\.\/_clone\//g, '$1/_clone/');
+    nuxtHasLoaderInSsr = $ssrBody.find('.app-loader, #__nuxt-loader, .preloader, .page-loader').length > 0;
+    ssrMarkupTs = `// Auto-generated pristine SSR markup (preserves intro loader & framework hydration anchors)\nexport const NUXT_SSR_MARKUP = ${JSON.stringify(ssrRawInner)};\nexport const NUXT_SSR_DATA_JSON = ${JSON.stringify(nuxtDataJson)};\nexport const NUXT_SSR_DATA_SRC = ${JSON.stringify(nuxtDataSrc)};\nexport const NUXT_CONFIG_CODE = ${JSON.stringify(nuxtConfigInline)};\nexport const NUXT_ENTRY_URL = ${JSON.stringify(nuxtEntryUrl)};\nexport const NUXT_INLINE_MODULES = ${JSON.stringify(rawInlineModules)};\n`;
+  }
+
+  const prePaintHeadScript = isNuxtSsrRuntime
+    ? `\n        <script dangerouslySetInnerHTML={{ __html: ${JSON.stringify(
+        `matchMedia('(pointer: fine)').matches&&document.documentElement.classList.add('has-ruler');history.scrollRestoration='manual';${nuxtHasLoaderInSsr ? "document.documentElement.classList.add('is-loading');" : ''}`
+      )} }} />`
+    : '';
+
   const layoutHeadExtras = [headLinkElements, importMapElements, headShaderElements].filter(Boolean).join('\n');
-  const layoutHeadBlock = layoutHeadExtras ? `\n${layoutHeadExtras}` : '';
+  const layoutHeadBlock = `${layoutHeadExtras ? `\n${layoutHeadExtras}` : ''}${prePaintHeadScript}`;
 
   // Lift shared <Header /> and <Footer /> into app/layout.tsx when multi-page crawl is active
   const sharedHeaderComp = isMultiRoute ? components.find((c) => c.name === 'Header' || c.tag === 'header') : null;
@@ -2294,11 +2366,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang=${JSON.stringify(htmlLang)}${htmlClassProp}${htmlDataProps}>
+    <html lang=${JSON.stringify(htmlLang)}${isNuxtSsrRuntime ? '' : htmlClassProp}${htmlDataProps} suppressHydrationWarning>
       <head>
         <Script src="/_clone/runtime-interceptor.js" strategy="beforeInteractive" />${layoutHeadBlock}
       </head>
-      <body${bodyClassProp}${bodyStyleProp}${bodyDataProps}>${sharedHeaderTag}
+      <body${bodyClassProp}${bodyStyleProp}${bodyDataProps} suppressHydrationWarning>${sharedHeaderTag}
         {children}${sharedFooterTag}
       </body>
     </html>
@@ -2312,13 +2384,96 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 
   const componentRenders = renderPageTreeJsx(homeTree, 3);
 
-  const bootScriptsPayload = collectedScripts.map((s) => ({
-    src: s.src || undefined,
-    type: s.type || undefined,
-    inlineCode: !s.src ? s.inlineCode : undefined
-  }));
+  const bootScriptsPayload = collectedScripts
+    .filter((s) => {
+      if (hasIntroLoaderInComponentDom) return true;
+      return !(s.inlineCode && /classList\.add\(\s*['"]is-loading['"]\s*\)/.test(s.inlineCode));
+    })
+    .map((s) => ({
+      src: s.src || undefined,
+      type: s.type || undefined,
+      inlineCode: !s.src ? s.inlineCode : undefined
+    }));
 
-  const runtimeBootTsx = `'use client';
+  const runtimeBootTsx = isNuxtSsrRuntime
+    ? `'use client';
+
+import { useEffect, useRef } from 'react';
+import {
+  NUXT_SSR_DATA_JSON,
+  NUXT_SSR_DATA_SRC,
+  NUXT_CONFIG_CODE,
+  NUXT_ENTRY_URL,
+  NUXT_INLINE_MODULES
+} from '../lib/ssrMarkup';
+
+declare global {
+  interface Window {
+    __COPYIT_NUXT_BOOTED__?: boolean;
+  }
+}
+
+export default function RuntimeBoot() {
+  const hasBootedRef = useRef(false);
+
+  useEffect(() => {
+    if (hasBootedRef.current || window.__COPYIT_NUXT_BOOTED__) return;
+    hasBootedRef.current = true;
+    window.__COPYIT_NUXT_BOOTED__ = true;
+
+    if (!document.querySelector('.app-loader, #__nuxt-loader, .preloader, .page-loader')) {
+      document.documentElement.classList.remove('is-loading', 'is-landing', 'lenis-stopped');
+    }
+
+    for (const img of document.querySelectorAll<HTMLImageElement>('img[data-src]')) {
+      if (img.dataset.src) {
+        img.src = img.dataset.src;
+        img.removeAttribute('data-src');
+      }
+    }
+    for (const el of document.querySelectorAll<HTMLElement>('[data-bg]')) {
+      if (el.dataset.bg) {
+        el.style.backgroundImage = \`url(\${el.dataset.bg})\`;
+        el.removeAttribute('data-bg');
+      }
+    }
+
+    if (NUXT_CONFIG_CODE) {
+      const cfgScript = document.createElement('script');
+      cfgScript.textContent = NUXT_CONFIG_CODE;
+      document.body.appendChild(cfgScript);
+    }
+
+    if (!document.getElementById('__NUXT_DATA__')) {
+      const payloadScript = document.createElement('script');
+      payloadScript.type = 'application/json';
+      payloadScript.id = '__NUXT_DATA__';
+      payloadScript.setAttribute('data-nuxt-data', 'nuxt-app');
+      payloadScript.setAttribute('data-ssr', 'true');
+      if (NUXT_SSR_DATA_SRC) payloadScript.setAttribute('data-src', NUXT_SSR_DATA_SRC);
+      payloadScript.textContent = NUXT_SSR_DATA_JSON;
+      document.body.appendChild(payloadScript);
+    }
+
+    if (NUXT_INLINE_MODULES.length > 0) {
+      for (const modCode of NUXT_INLINE_MODULES) {
+        const modScript = document.createElement('script');
+        modScript.type = 'module';
+        modScript.textContent = modCode;
+        document.body.appendChild(modScript);
+      }
+    } else if (NUXT_ENTRY_URL) {
+      const entryScript = document.createElement('script');
+      entryScript.type = 'module';
+      entryScript.textContent = \`import(\${JSON.stringify(NUXT_ENTRY_URL)});\`;
+      document.body.appendChild(entryScript);
+    }
+  }, []);
+
+  return null;
+}
+`
+    : `'use client';
 
 import { useEffect, useRef } from 'react';
 
@@ -2356,6 +2511,25 @@ export default function RuntimeBoot() {
     let rafB = 0;
 
     const setupScrollRevealFallback = () => {
+      if (!document.querySelector('.app-loader, #__nuxt-loader, .preloader, .page-loader')) {
+        document.documentElement.classList.remove('is-loading', 'is-landing', 'lenis-stopped');
+        document.body.classList.remove('is-loading', 'is-landing', 'lenis-stopped');
+      }
+
+      if (REVEAL_ENTRANCE_OBSERVERS) {
+        const frozenNodes = document.querySelectorAll<HTMLElement>(
+          '[data-reveal], .reveal-char, .reveal-word, [data-reveal-whole]'
+        );
+        for (const node of frozenNodes) {
+          if (node.style.visibility === 'hidden') node.style.visibility = 'visible';
+          const op = parseFloat(node.style.opacity || '1');
+          if (!Number.isNaN(op) && op < 0.99) {
+            node.style.opacity = '1';
+            node.style.transform = 'none';
+          }
+        }
+      }
+
       const tiles = Array.from(document.querySelectorAll<HTMLElement>('.JLSeqq_container'));
       if (tiles.length === 0) return;
 
@@ -2458,7 +2632,35 @@ export default function RuntimeBoot() {
   const pageCssImportLine = pageContextState.needsCssPropertiesType ? "import type { CSSProperties } from 'react';\n" : '';
   const homeLinkImportLine = componentRenders.includes('<Link ') ? "import Link from 'next/link';\n" : '';
 
-  const pageTsx = `'use client';
+  const pageTsx = isNuxtSsrRuntime
+    ? `'use client';
+
+import { memo } from 'react';
+import { NUXT_SSR_MARKUP } from '../lib/ssrMarkup';
+import RuntimeBoot from '../components/RuntimeBoot';
+
+const FrameworkSSRRoot = memo(
+  function FrameworkSSRRoot() {
+    return (
+      <div
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: NUXT_SSR_MARKUP }}
+      />
+    );
+  },
+  () => true
+);
+
+export default function HomePage() {
+  return (
+    <>
+      <FrameworkSSRRoot />
+      <RuntimeBoot />
+    </>
+  );
+}
+`
+    : `'use client';
 
 ${homeLinkImportLine}${pageCssImportLine}${componentImports ? `${componentImports}\n` : ''}import RuntimeBoot from '../components/RuntimeBoot';
 
@@ -2723,9 +2925,15 @@ Read [\`2-nextjs-app/TOUR.md\`](./2-nextjs-app/TOUR.md) for the design token & c
     );
   }
 
+  const libDir = path.join(nextDir, 'lib');
+  if (ssrMarkupTs) {
+    await fsp.mkdir(libDir, { recursive: true });
+  }
+
   await Promise.all([
     ...copyJobs,
     ...subRouteWriteJobs,
+    ...(ssrMarkupTs ? [fsp.writeFile(path.join(libDir, 'ssrMarkup.ts'), ssrMarkupTs, 'utf8')] : []),
     fsp.writeFile(path.join(nextDir, 'package.json'), JSON.stringify(pkgJson, null, 2), 'utf8'),
     fsp.writeFile(path.join(nextDir, 'tsconfig.json'), JSON.stringify(tsConfig, null, 2), 'utf8'),
     fsp.writeFile(path.join(nextDir, 'next.config.mjs'), nextConfig, 'utf8'),

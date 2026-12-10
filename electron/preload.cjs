@@ -10,6 +10,15 @@ contextBridge.exposeInMainWorld('copyitDesktop', {
   pickFolder: () => ipcRenderer.invoke('copyit:pick-folder'),
   notify: (payload) => ipcRenderer.invoke('copyit:notify', payload),
   getVersion: () => ipcRenderer.invoke('copyit:get-version'),
+  checkForUpdates: () => ipcRenderer.invoke('copyit:update-check'),
+  downloadUpdate: () => ipcRenderer.invoke('copyit:update-download'),
+  quitAndInstall: () => ipcRenderer.invoke('copyit:update-install'),
+  onUpdateStatus: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('copyit:update-status', handler);
+    return () => ipcRenderer.removeListener('copyit:update-status', handler);
+  },
   onMaximizedChange: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, isMax) => callback(Boolean(isMax));

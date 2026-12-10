@@ -423,7 +423,11 @@ export function createJobQueue({ tempRoot, dataDir = null, captureFn = captureWe
         waitForManualStart: Boolean(options.headful && options.waitForManualStart),
         scrollStepDelayMs: Number(options.scrollStepDelayMs) || 450,
         snapshotDomFallback: Boolean(options.snapshotDomFallback),
-        maxPages: Math.max(1, Math.min(5, Number(options.maxPages) || 1))
+        crawlMode: options.crawlMode === 'full' || Number(options.maxPages) > 1 ? 'full' : 'single',
+        maxPages:
+          options.crawlMode === 'full' || Number(options.maxPages) > 1
+            ? Math.max(2, Math.min(500, Number(options.maxPages) || 100))
+            : 1
       }
     };
 

@@ -1,4 +1,11 @@
 const PRESET_CONFIG = {
+  'auto': {
+    label: 'Auto-Detect',
+    headful: false,
+    manualTrigger: false,
+    snapshotDom: false,
+    scrollDelayMs: 450
+  },
   'standard': {
     label: 'Standard / Static',
     headful: false,
@@ -56,8 +63,9 @@ const STATUS_STAGE_MAP = {
 
 const state = {
   view: 'capture',
-  preset: 'standard',
-  maxPages: 1,
+  preset: 'auto',
+  crawlMode: 'single',
+  maxPagesCap: 100,
   scrollDelayMs: 450,
   activeJobId: null,
   activeJob: null,
@@ -88,18 +96,15 @@ const el = {
   breadcrumbLabel: document.getElementById('breadcrumb-label'),
   btnToggleSidebar: document.getElementById('btn-toggle-sidebar'),
   btnThemeToggle: document.getElementById('btn-theme-toggle'),
+  btnCopyMcp: document.getElementById('btn-copy-mcp'),
   btnBrandHome: document.getElementById('btn-brand-home'),
   btnBackCapture: document.getElementById('btn-back-capture'),
-  storageTotal: document.getElementById('storage-total'),
   topbarViewSwitch: document.getElementById('topbar-view-switch'),
   btnNavInspector: document.getElementById('btn-nav-inspector'),
   btnNavStudio: document.getElementById('btn-nav-studio'),
   railCapture: document.getElementById('rail-capture'),
   railInspector: document.getElementById('rail-inspector'),
   railStudio: document.getElementById('rail-studio'),
-  kpiCloneCount: document.getElementById('kpi-clone-count'),
-  kpiTotalAssets: document.getElementById('kpi-total-assets'),
-  kpiDiskUsage: document.getElementById('kpi-disk-usage'),
 
   // Sidebar
   btnSidebarNew: document.getElementById('btn-sidebar-new'),
@@ -112,6 +117,8 @@ const el = {
   sidebarList: document.getElementById('sidebar-list'),
   sidebarEmpty: document.getElementById('sidebar-empty'),
   sidebarEmptyText: document.getElementById('sidebar-empty-text'),
+  sidebarBrowserDot: document.getElementById('sidebar-browser-dot'),
+  sidebarBrowserName: document.getElementById('sidebar-browser-name'),
   sidebarStorageLabel: document.getElementById('sidebar-storage-label'),
   sidebarStorageFill: document.getElementById('sidebar-storage-fill'),
   sidebarTempLabel: document.getElementById('sidebar-temp-label'),
@@ -122,8 +129,10 @@ const el = {
   urlInput: document.getElementById('url-input'),
   btnClearUrl: document.getElementById('btn-clear-url'),
   btnStartClone: document.getElementById('btn-start-clone'),
-  presetPills: document.querySelectorAll('.preset-pill[data-preset]'),
-  depthPills: document.querySelectorAll('.depth-pill[data-max-pages]'),
+  presetSelect: document.getElementById('preset-select'),
+  depthPills: document.querySelectorAll('.cmd-scope-btn[data-crawl-mode]'),
+  optMaxPages: document.getElementById('opt-max-pages'),
+  maxPagesCard: document.getElementById('max-pages-card'),
   sampleChips: document.querySelectorAll('.sample-chip'),
   btnAdvancedToggle: document.getElementById('btn-advanced-toggle'),
   advancedPanel: document.getElementById('advanced-panel'),
@@ -417,29 +426,30 @@ function updateAdvancedSummary() {
   syncManualTriggerControl();
   const mode = el.optHeadful.checked ? 'Headful' : 'Headless';
   const trigger = el.optHeadful.checked && el.optManualTrigger.checked ? 'Manual Trigger' : 'Auto';
-  el.advancedSummary.textContent = `${mode} · ${trigger} · ${state.scrollDelayMs}ms`;
+  const scopePart = state.crawlMode === 'full' ? ` · Full Site (cap ${state.maxPagesCap})` : '';
+  el.advancedSummary.textContent = `${mode} · ${trigger} · ${state.scrollDelayMs}ms${scopePart}`;
 }
 
-function selectMaxPages(count) {
-  const num = Math.max(1, Math.min(5, Number(count) || 1));
-  state.maxPages = num;
+function selectCrawlMode(mode) {
+  const normalized = mode === 'full' ? 'full' : 'single';
+  state.crawlMode = normalized;
   el.depthPills.forEach((pill) => {
-    const active = Number(pill.dataset.maxPages) === num;
+    const active = pill.dataset.crawlMode === normalized;
     pill.classList.toggle('is-active', active);
     pill.setAttribute('aria-checked', String(active));
   });
+  updateAdvancedSummary();
 }
 
 function selectPreset(presetKey, applySettings = true) {
-  state.preset = presetKey;
-  el.presetPills.forEach((pill) => {
-    const active = pill.dataset.preset === presetKey;
-    pill.classList.toggle('is-active', active);
-    pill.setAttribute('aria-checked', String(active));
-  });
+  const resolved = PRESET_CONFIG[presetKey] ? presetKey : 'auto';
+  state.preset = resolved;
+  if (el.presetSelect && el.presetSelect.value !== resolved) {
+    el.presetSelect.value = resolved;
+  }
 
-  if (applySettings && PRESET_CONFIG[presetKey]) {
-    const cfg = PRESET_CONFIG[presetKey];
+  if (applySettings && PRESET_CONFIG[resolved]) {
+    const cfg = PRESET_CONFIG[resolved];
     el.optHeadful.checked = cfg.headful;
     el.optManualTrigger.checked = cfg.manualTrigger;
     el.optSnapshotDom.checked = cfg.snapshotDom;
@@ -455,11 +465,9 @@ function selectPacing(ms, clearPreset = false) {
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-checked', String(active));
   });
-  if (clearPreset) {
-    el.presetPills.forEach((p) => {
-      p.classList.remove('is-active');
-      p.setAttribute('aria-checked', 'false');
-    });
+  if (clearPreset && el.presetSelect) {
+    state.preset = 'auto';
+    el.presetSelect.value = 'auto';
   }
   updateAdvancedSummary();
 }
@@ -1465,13 +1473,18 @@ async function startClone(urlOverride = null) {
   el.urlInput.value = normalizedUrl;
   el.btnClearUrl.classList.remove('hidden');
 
+  const rawCap = Number(el.optMaxPages?.value) || state.maxPagesCap || 100;
+  const clampedCap = Math.max(2, Math.min(500, rawCap));
+  state.maxPagesCap = clampedCap;
+
   const payload = {
     url: normalizedUrl,
     headful: el.optHeadful.checked,
     waitForManualStart: el.optHeadful.checked && el.optManualTrigger.checked,
     scrollStepDelayMs: state.scrollDelayMs,
     snapshotDomFallback: el.optSnapshotDom.checked,
-    maxPages: state.maxPages || 1
+    crawlMode: state.crawlMode,
+    maxPages: state.crawlMode === 'full' ? clampedCap : 1
   };
 
   el.btnStartClone.disabled = true;
@@ -1538,24 +1551,15 @@ async function loadHistory() {
     const totalBytes = Number(data.totalDiskBytes || 0);
     const tempBytes = Number(data.tempBytes || 0);
     const formatted = formatStorageMB(totalBytes);
-    el.storageTotal.textContent = formatted;
     el.sidebarStorageLabel.textContent = formatted;
     el.sidebarTempLabel.textContent = `${formatStorageMB(tempBytes)} temp`;
     el.btnPurgeTemp.disabled = tempBytes === 0;
     const totalMB = totalBytes / (1024 * 1024);
     el.sidebarStorageFill.style.width = `${Math.min(100, Math.max(totalBytes > 0 ? 4 : 0, (totalMB / 1024) * 100))}%`;
 
-    if (el.kpiCloneCount) el.kpiCloneCount.textContent = String(items.length);
-    if (el.kpiTotalAssets) {
-      const sumAssets = items.reduce((acc, it) => acc + Number(it.assetCount || 0), 0);
-      el.kpiTotalAssets.textContent = sumAssets.toLocaleString();
-    }
-    if (el.kpiDiskUsage) el.kpiDiskUsage.textContent = formatted;
-
     renderHistory();
   } catch {
     state.history = [];
-    el.storageTotal.textContent = '0.0 MB';
     el.sidebarStorageLabel.textContent = '0.0 MB';
     el.sidebarTempLabel.textContent = '0.0 MB temp';
     el.sidebarStorageFill.style.width = '0%';
@@ -1765,13 +1769,26 @@ function init() {
     el.urlInput.focus();
   });
 
-  el.presetPills.forEach((pill) => {
-    pill.addEventListener('click', () => selectPreset(pill.dataset.preset, true));
-  });
+  if (el.presetSelect) {
+    el.presetSelect.addEventListener('change', () => selectPreset(el.presetSelect.value, true));
+  }
 
   el.depthPills.forEach((pill) => {
-    pill.addEventListener('click', () => selectMaxPages(pill.dataset.maxPages));
+    pill.addEventListener('click', () => selectCrawlMode(pill.dataset.crawlMode));
   });
+
+  if (el.optMaxPages) {
+    el.optMaxPages.addEventListener('change', () => {
+      const clamped = Math.max(2, Math.min(500, Number(el.optMaxPages.value) || 100));
+      el.optMaxPages.value = String(clamped);
+      state.maxPagesCap = clamped;
+      updateAdvancedSummary();
+    });
+  }
+
+  if (el.btnCopyMcp) {
+    el.btnCopyMcp.addEventListener('click', copyMcpConfig);
+  }
 
   el.sampleChips.forEach((chip) => {
     chip.addEventListener('click', () => {
@@ -1858,6 +1875,38 @@ function init() {
     if (e.target === el.logsModal) closeLogsModal();
   });
 
+async function copyMcpConfig() {
+  try {
+    const res = await fetch('/api/system/status');
+    const info = res.ok ? await res.json() : {};
+    const mcpServerPath = info.mcpServerPath || 'mcp-server.js';
+    const dataDir = info.dataDir || '';
+    const serverEntry = {
+      command: 'node',
+      args: [mcpServerPath]
+    };
+    if (dataDir) {
+      serverEntry.env = { COPYIT_DATA_DIR: dataDir };
+    }
+    const configPayload = JSON.stringify({ mcpServers: { copyit: serverEntry } }, null, 2);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(configPayload);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = configPayload;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    toast(`Copied CopyIt MCP config (${mcpServerPath}) to clipboard!`);
+  } catch (err) {
+    toast(err?.message || 'Failed to copy MCP config', true);
+  }
+}
+
 let onboardingStep = 1;
 
 async function refreshSystemStatusForOnboarding() {
@@ -1865,11 +1914,18 @@ async function refreshSystemStatusForOnboarding() {
     const res = await fetch('/api/system/status');
     if (!res.ok) throw new Error('Status unavailable');
     const info = await res.json();
-    if (el.desktopVersionBadge && info.appVersion) {
+    if (el.desktopVersionBadge && info.appVersion && updaterUiState.mode === 'idle') {
       el.desktopVersionBadge.textContent = `v${info.appVersion}`;
     }
     if (el.obDataDir && info.dataDir) {
       el.obDataDir.textContent = info.dataDir;
+    }
+    if (el.sidebarBrowserDot && el.sidebarBrowserName) {
+      el.sidebarBrowserDot.classList.toggle('is-ok', Boolean(info.browserFound));
+      el.sidebarBrowserDot.classList.toggle('is-warn', !info.browserFound);
+      el.sidebarBrowserName.textContent = info.browserFound
+        ? `${info.browserName} (${info.browserChannel || 'local'})`
+        : 'No Chromium found';
     }
     if (el.obBrowserBadge && el.obBrowserName && el.obBrowserDetail) {
       if (info.browserFound) {
@@ -1925,6 +1981,66 @@ function closeOnboarding(markDone = true) {
   }
 }
 
+const updaterUiState = {
+  mode: 'idle', // 'idle' | 'available' | 'downloading' | 'downloaded'
+  baseVersion: '',
+  nextVersion: ''
+};
+
+function applyUpdaterStatus(payload) {
+  const badge = el.desktopVersionBadge;
+  if (!badge || !payload) return;
+
+  if (payload.state === 'available') {
+    updaterUiState.mode = 'available';
+    updaterUiState.nextVersion = payload.version || '';
+    badge.classList.remove('is-downloading', 'is-update-ready');
+    badge.classList.add('is-update-available');
+    badge.disabled = false;
+    badge.textContent = `Update v${updaterUiState.nextVersion || 'New'}`;
+    badge.title = `Click to download CopyIt v${updaterUiState.nextVersion}`;
+    toast(`Update v${updaterUiState.nextVersion} available — click top-left badge to install.`);
+  } else if (payload.state === 'downloading') {
+    updaterUiState.mode = 'downloading';
+    const pct = Math.max(0, Math.min(100, Number(payload.percent) || 0));
+    badge.classList.remove('is-update-available', 'is-update-ready');
+    badge.classList.add('is-downloading');
+    badge.disabled = true;
+    badge.textContent = `Downloading ${pct}%`;
+    badge.title = `Downloading update: ${pct}%`;
+  } else if (payload.state === 'downloaded') {
+    updaterUiState.mode = 'downloaded';
+    updaterUiState.nextVersion = payload.version || updaterUiState.nextVersion;
+    badge.classList.remove('is-update-available', 'is-downloading');
+    badge.classList.add('is-update-ready');
+    badge.disabled = false;
+    badge.textContent = `Restarting v${updaterUiState.nextVersion}...`;
+    badge.title = 'Click to restart and install update';
+    toast(`Update v${updaterUiState.nextVersion} ready — restarting to install...`);
+    setTimeout(() => {
+      window.copyitDesktop?.quitAndInstall?.();
+    }, 800);
+  } else if (payload.state === 'not-available') {
+    if (updaterUiState.mode !== 'idle') {
+      updaterUiState.mode = 'idle';
+      badge.classList.remove('is-update-available', 'is-downloading', 'is-update-ready');
+      badge.disabled = false;
+      if (updaterUiState.baseVersion) badge.textContent = `v${updaterUiState.baseVersion}`;
+    }
+  } else if (payload.state === 'error') {
+    badge.classList.remove('is-downloading');
+    badge.disabled = false;
+    if (updaterUiState.mode === 'downloading') {
+      updaterUiState.mode = 'available';
+      badge.classList.add('is-update-available');
+      badge.textContent = `Update v${updaterUiState.nextVersion || 'Retry'}`;
+    }
+    if (payload.manual && payload.message) {
+      toast(`Update check failed: ${payload.message}`, true);
+    }
+  }
+}
+
 function initDesktopShell() {
   const desktop = window.copyitDesktop;
   if (!desktop || !desktop.isDesktop) return;
@@ -1933,10 +2049,27 @@ function initDesktopShell() {
   el.desktopTitlebar?.classList.remove('hidden');
 
   desktop.getVersion?.().then((v) => {
-    if (v && el.desktopVersionBadge) {
-      el.desktopVersionBadge.textContent = `v${v}`;
+    if (v) {
+      updaterUiState.baseVersion = v;
+      if (el.desktopVersionBadge && updaterUiState.mode === 'idle') {
+        el.desktopVersionBadge.textContent = `v${v}`;
+      }
     }
   }).catch(() => {});
+
+  desktop.onUpdateStatus?.(applyUpdaterStatus);
+
+  el.desktopVersionBadge?.addEventListener('click', () => {
+    if (updaterUiState.mode === 'available') {
+      applyUpdaterStatus({ state: 'downloading', percent: 0 });
+      desktop.downloadUpdate?.();
+    } else if (updaterUiState.mode === 'downloaded') {
+      desktop.quitAndInstall?.();
+    } else if (updaterUiState.mode === 'idle') {
+      toast('Checking GitHub Releases for updates...');
+      desktop.checkForUpdates?.();
+    }
+  });
 
   el.btnWinMin?.addEventListener('click', () => desktop.minimize?.());
   el.btnWinMax?.addEventListener('click', () => desktop.maximizeToggle?.());
@@ -2011,6 +2144,7 @@ function initDesktopShell() {
   });
 
   initDesktopShell();
+  refreshSystemStatusForOnboarding();
   updateAdvancedSummary();
   loadHistory();
 

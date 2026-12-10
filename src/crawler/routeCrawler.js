@@ -57,37 +57,34 @@ export function routePathToAppSegments(routePath) {
 }
 
 /**
- * Extracts unique same-origin internal navigation routes from `<nav>` and `<header>`
- * (ignoring `#` hashes, query-only duplicates, external domains, and file downloads).
+ * Extracts all reachable internal `<a href>` links on the current page matching
+ * the exact root hostname (`new URL(link).hostname === rootHostname`), normalizing
+ * trailing slashes and ignoring `#` hashes, `mailto:`, `tel:`, and external domains.
+ * Prioritizes header/nav links before body links.
  */
-export async function discoverNavRoutes({ page, baseUrl, maxRoutes = 4 }) {
-  if (maxRoutes <= 0) return [];
-
-  let baseParsed;
-  try {
-    baseParsed = new URL(baseUrl);
-  } catch {
-    return [];
-  }
-
-  const baseOrigin = baseParsed.origin;
-  const baseRoutePath = normalizeRoutePath(baseUrl) || '/';
-
+export async function discoverSameDomainLinks({ page, baseUrl, rootHostname, seenPaths }) {
   const rawLinks = await page
     .evaluate(() => {
-      const anchors = Array.from(document.querySelectorAll('header a[href], nav a[href]'));
-      return anchors.map((a) => ({
-        href: a.getAttribute('href') || '',
-        text: (a.textContent || '').replace(/\s+/g, ' ').trim()
-      }));
+      const prioritize = [];
+      const secondary = [];
+      for (const a of Array.from(document.querySelectorAll('a[href]'))) {
+        const entry = {
+          href: a.getAttribute('href') || '',
+          text: (a.textContent || '').replace(/\s+/g, ' ').trim()
+        };
+        if (a.closest('header, nav')) {
+          prioritize.push(entry);
+        } else {
+          secondary.push(entry);
+        }
+      }
+      return [...prioritize, ...secondary];
     })
     .catch(() => []);
 
-  const seenPaths = new Set([baseRoutePath]);
   const discovered = [];
 
   for (const item of rawLinks) {
-    if (discovered.length >= maxRoutes) break;
     const rawHref = String(item.href || '').trim();
     if (!rawHref || rawHref.startsWith('#') || /^(?:javascript|mailto|tel|data|blob):/i.test(rawHref)) {
       continue;
@@ -100,13 +97,12 @@ export async function discoverNavRoutes({ page, baseUrl, maxRoutes = 4 }) {
       continue;
     }
 
-    if (resolved.origin !== baseOrigin) continue;
     if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue;
+    if (resolved.hostname !== rootHostname) continue;
 
-    // Strip hash & query for route deduplication (ignores query-only duplicates)
+    // Normalize trailing slashes and strip hash/query duplicates
     const routePath = normalizeRoutePath(resolved.toString());
     if (!routePath || seenPaths.has(routePath)) continue;
-
     if (SKIPPED_ROUTE_PATTERNS.some((re) => re.test(routePath))) continue;
 
     const lastSeg = routePath.split('/').pop() || '';
@@ -119,7 +115,6 @@ export async function discoverNavRoutes({ page, baseUrl, maxRoutes = 4 }) {
     }
 
     seenPaths.add(routePath);
-    // Keep canonical route URL without hash; strip purely tracking query params if identical path
     resolved.hash = '';
     discovered.push({
       url: resolved.toString(),
@@ -132,13 +127,15 @@ export async function discoverNavRoutes({ page, baseUrl, maxRoutes = 4 }) {
 }
 
 /**
- * Sequentially crawls up to `maxPages - 1` discovered internal nav routes
- * within the same Playwright browser session & shared networkInterceptor manifest.
+ * Sequentially crawls all reachable same-hostname pages via BFS up to the
+ * `maxPages` safety cap (defaulting to 100 in Full Site mode), sharing a single
+ * networkInterceptor manifest across all discovered pages.
  */
 export async function crawlDiscoveredRoutes({
   page,
   interceptor,
   primaryUrl,
+  crawlMode = 'single',
   maxPages = 1,
   scrollStepDelayMs = 450,
   snapshotDomFallback = false,
@@ -146,29 +143,46 @@ export async function crawlDiscoveredRoutes({
   onLog,
   throwIfAborted
 }) {
-  const limit = Math.max(1, Math.min(5, Number(maxPages) || 1));
-  if (limit <= 1) return [];
+  const isFullSite = crawlMode === 'full' || Number(maxPages) > 1;
+  if (!isFullSite) return [];
 
-  const routes = await discoverNavRoutes({
+  const limit = Math.max(2, Math.min(500, Number(maxPages) || 100));
+  const subRouteCap = limit - 1;
+
+  let rootHostname = '';
+  try {
+    rootHostname = new URL(primaryUrl).hostname;
+  } catch {
+    return [];
+  }
+  const primaryRoutePath = normalizeRoutePath(primaryUrl) || '/';
+  const seenPaths = new Set([primaryRoutePath]);
+
+  const queue = await discoverSameDomainLinks({
     page,
     baseUrl: primaryUrl,
-    maxRoutes: limit - 1
+    rootHostname,
+    seenPaths
   });
 
-  if (routes.length === 0) {
-    onLog?.('No additional internal <nav>/<header> routes discovered for multi-page crawl.');
+  if (queue.length === 0) {
+    onLog?.(`No additional internal pages discovered on ${rootHostname} for Full Site crawl.`);
     return [];
   }
 
-  onLog?.(`Discovered ${routes.length} internal nav route(s) for multi-page crawl: ${routes.map((r) => r.routePath).join(', ')}`);
+  onLog?.(
+    `Full Site BFS initialized on ${rootHostname} (safety cap: ${limit} pages). Initial queue: ${queue.length} route(s).`
+  );
+
   const capturedRoutes = [];
 
-  for (let i = 0; i < routes.length; i++) {
+  for (let i = 0; i < queue.length && capturedRoutes.length < subRouteCap; i++) {
     throwIfAborted?.();
-    const route = routes[i];
-    const stepLabel = `${i + 2}/${routes.length + 1}`;
-    onStatus?.('crawling_routes', `Crawling sub-route (${stepLabel}): ${route.routePath}...`);
-    onLog?.(`Crawling sub-route (${stepLabel}): ${route.url}`);
+    const route = queue[i];
+    const discoveredTotal = Math.min(limit, queue.length + 1);
+    const stepLabel = `${capturedRoutes.length + 2}/${discoveredTotal}`;
+    onStatus?.('crawling_routes', `Crawling site route (${stepLabel}): ${route.routePath}...`);
+    onLog?.(`Crawling route (${stepLabel}): ${route.url}`);
 
     interceptor.clearMainDocument();
     interceptor.setTargetUrl(route.url);
@@ -181,11 +195,13 @@ export async function crawlDiscoveredRoutes({
     }
 
     await page.waitForLoadState('load', { timeout: 12_000 }).catch(() => {});
-    await waitForNetworkSettle(interceptor.getPendingRequestCount, { quietMs: 900, maxWaitMs: 8_000 });
+    await waitForNetworkSettle(interceptor.getPendingRequestCount, { quietMs: 850, maxWaitMs: 7_000 });
     throwIfAborted?.();
 
+    // Faster incremental scroll pass on sub-pages when crawling larger sites
+    const subScrollDelay = limit > 10 ? Math.min(200, Number(scrollStepDelayMs) || 200) : Math.min(350, Number(scrollStepDelayMs) || 350);
     await performScrollPass(page, interceptor.getPendingRequestCount, {
-      stepDelayMs: Math.min(350, Number(scrollStepDelayMs) || 350),
+      stepDelayMs: subScrollDelay,
       onLog
     });
     throwIfAborted?.();
@@ -193,13 +209,28 @@ export async function crawlDiscoveredRoutes({
     const subDiscovered = await collectDomDiscoveredUrls(page);
     const subUrl = page.url() || route.url;
     await interceptor.downloadDiscoveredUrls(subDiscovered, subUrl);
-    await waitForNetworkSettle(interceptor.getPendingRequestCount, { quietMs: 800, maxWaitMs: 6_000 });
+    await waitForNetworkSettle(interceptor.getPendingRequestCount, { quietMs: 700, maxWaitMs: 5_000 });
     await interceptor.waitForInFlight();
     throwIfAborted?.();
 
+    // Enqueue newly discovered same-hostname routes from this sub-page (BFS)
+    if (seenPaths.size < limit) {
+      const newlyFound = await discoverSameDomainLinks({
+        page,
+        baseUrl: subUrl,
+        rootHostname,
+        seenPaths
+      });
+      for (const nextRoute of newlyFound) {
+        if (queue.length >= subRouteCap) break;
+        queue.push(nextRoute);
+      }
+    }
+
     const subMainDoc = interceptor.getMainDocument();
+    const rawSubForUrl = interceptor.getCapturedHtmlForUrl?.(subUrl) || '';
     const subHydrated = await page.content().catch(() => '');
-    let subHtml = subMainDoc.html || '';
+    let subHtml = subMainDoc.html || rawSubForUrl || '';
     if (!subHtml || snapshotDomFallback) {
       if (subHydrated) subHtml = subHydrated;
     }
@@ -214,9 +245,9 @@ export async function crawlDiscoveredRoutes({
         htmlContent: subHtml,
         hydratedHtml: subHydrated
       });
-      onLog?.(`Captured sub-route ${route.routePath} (${(Buffer.byteLength(subHtml) / 1024).toFixed(1)} KB).`);
+      onLog?.(`Captured route ${route.routePath} (${(Buffer.byteLength(subHtml) / 1024).toFixed(1)} KB).`);
     } else {
-      onLog?.(`Skipped empty sub-route ${route.routePath}.`);
+      onLog?.(`Skipped empty route ${route.routePath}.`);
     }
   }
 

@@ -73,19 +73,29 @@ function spawnDetachedCommand(cmd, args, options = {}) {
 app.use(express.static(PUBLIC_DIR));
 app.use('/preview', createPreviewRouter(jobQueue));
 
+function resolveMcpServerPath() {
+  if (process.resourcesPath) {
+    const packaged = path.join(process.resourcesPath, 'mcp-server.js');
+    if (fs.existsSync(packaged)) return packaged;
+  }
+  return path.join(ROOT_DIR, 'mcp-server.js');
+}
+
 app.get('/api/system/status', (_req, res) => {
   const browser = detectAvailableBrowser();
+  const mcpServerPath = resolveMcpServerPath();
   return res.json({
     browserFound: browser.found,
     browserName: browser.name,
     browserChannel: browser.channel,
     dataDir: resolvedDataDir,
-    appVersion
+    appVersion,
+    mcpServerPath
   });
 });
 
 app.post('/api/clone', (req, res) => {
-  const { url, headful, waitForManualStart, scrollStepDelayMs, snapshotDomFallback, maxPages } = req.body || {};
+  const { url, headful, waitForManualStart, scrollStepDelayMs, snapshotDomFallback, crawlMode, maxPages } = req.body || {};
 
   if (!url || typeof url !== 'string') {
     return res.status(400).json({ error: 'Please provide a valid URL.' });
@@ -101,13 +111,17 @@ app.post('/api/clone', (req, res) => {
     return res.status(400).json({ error: `Invalid URL: ${err.message}` });
   }
 
-  const normalizedMaxPages = Math.max(1, Math.min(5, Number(maxPages) || 1));
+  const effectiveCrawlMode = crawlMode === 'full' || Number(maxPages) > 1 ? 'full' : 'single';
+  const normalizedMaxPages = effectiveCrawlMode === 'full'
+    ? Math.max(2, Math.min(500, Number(maxPages) || 100))
+    : 1;
 
   const job = jobQueue.createJob(parsed.toString(), {
     headful: Boolean(headful),
     waitForManualStart: Boolean(waitForManualStart),
     scrollStepDelayMs: Number(scrollStepDelayMs) || 450,
     snapshotDomFallback: Boolean(snapshotDomFallback),
+    crawlMode: effectiveCrawlMode,
     maxPages: normalizedMaxPages
   });
 
