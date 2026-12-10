@@ -320,7 +320,7 @@ ipcMain.handle('copyit:update-download', async () => {
 
 ipcMain.handle('copyit:update-install', () => {
   if (!app.isPackaged) return false;
-  getAutoUpdater().quitAndInstall();
+  getAutoUpdater().quitAndInstall(true, true);
   return true;
 });
 

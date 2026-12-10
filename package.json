@@ -1,6 +1,6 @@
 {
   "name": "copyit",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Zero-budget local pixel-exact website cloner with WebGL, Three.js, GSAP, multi-page Next.js export, and Skill Studio",
   "type": "module",
   "main": "electron/main.js",
@@ -72,6 +72,7 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "shortcutName": "CopyIt",
