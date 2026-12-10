@@ -61,7 +61,8 @@
       {
         "provider": "github",
         "owner": "OFFSCRIPT-FR",
-        "repo": "CopyIt"
+        "repo": "CopyIt",
+        "releaseType": "release"
       }
     ],
     "win": {
