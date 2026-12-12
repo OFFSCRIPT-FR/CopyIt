@@ -43,8 +43,27 @@ function resolveDataDir() {
 }
 
 const DATA_DIR = resolveDataDir();
+const USER_DATA_DIR = process.env.COPYIT_USER_DATA_DIR
+  ? path.resolve(process.env.COPYIT_USER_DATA_DIR)
+  : process.platform === 'win32' && process.env.APPDATA && fs.existsSync(path.join(process.env.APPDATA, 'CopyIt', 'config.json'))
+    ? path.join(process.env.APPDATA, 'CopyIt')
+    : DATA_DIR;
 const CLONES_DIR = path.join(DATA_DIR, 'clones');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
+
+function isMcpToolEnabled(toolName) {
+  try {
+    const cfgPath = path.join(USER_DATA_DIR, 'config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      const map = cfg?.mcp?.enabledTools;
+      if (map && Object.prototype.hasOwnProperty.call(map, toolName)) {
+        return Boolean(map[toolName]);
+      }
+    }
+  } catch {}
+  return true;
+}
 
 function normalizeTargetUrl(rawUrl) {
   const trimmed = String(rawUrl || '').trim();
@@ -266,6 +285,12 @@ server.registerTool(
     }
   },
   async ({ url, preset, fullSite }) => {
+    if (!isMcpToolEnabled('clone_site')) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Tool "clone_site" is currently disabled in CopyIt Settings -> MCP Control Center.' }]
+      };
+    }
     try {
       const result = await executeLocalCapture({ url, preset, fullSite });
       const summary = {
@@ -312,6 +337,12 @@ server.registerTool(
     }
   },
   async ({ url }) => {
+    if (!isMcpToolEnabled('get_site_skill')) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Tool "get_site_skill" is currently disabled in CopyIt Settings -> MCP Control Center.' }]
+      };
+    }
     try {
       const normalizedUrl = normalizeTargetUrl(url);
       const targetKey = normalizeUrlMatchKey(normalizedUrl);
@@ -370,6 +401,12 @@ server.registerTool(
     inputSchema: {}
   },
   async () => {
+    if (!isMcpToolEnabled('list_saved_clones')) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Tool "list_saved_clones" is currently disabled in CopyIt Settings -> MCP Control Center.' }]
+      };
+    }
     try {
       const history = await readHistoryRecords();
       const clones = history.map((item) => {
@@ -407,6 +444,79 @@ server.registerTool(
             text: `list_saved_clones failed: ${err?.message || String(err)}`
           }
         ]
+      };
+    }
+  }
+);
+
+server.registerTool(
+  'inspect_dom_structure',
+  {
+    description:
+      'Inspects extracted DOM structure, shadow roots, fonts, color tokens, and Next.js component breakdown for a captured clone ID or URL.',
+    inputSchema: {
+      urlOrId: z.string().describe('Clone job ID or target URL previously captured by CopyIt.')
+    }
+  },
+  async ({ urlOrId }) => {
+    if (!isMcpToolEnabled('inspect_dom_structure')) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Tool "inspect_dom_structure" is currently disabled in CopyIt Settings -> MCP Control Center.' }]
+      };
+    }
+    try {
+      const history = await readHistoryRecords();
+      const targetKey = normalizeUrlMatchKey(urlOrId);
+      const match = history.find(
+        (h) => h && (h.id === urlOrId.trim() || (h.url && normalizeUrlMatchKey(h.url) === targetKey))
+      );
+      if (!match) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: `No captured clone found matching "${urlOrId}".` }]
+        };
+      }
+      const paths = resolveRecordPaths(match);
+      const compDir = paths.nextDir ? path.join(paths.nextDir, 'components') : null;
+      let components = [];
+      if (compDir && fs.existsSync(compDir)) {
+        components = (await fsp.readdir(compDir)).filter((f) => f.endsWith('.tsx') || f.endsWith('.jsx'));
+      }
+      let shadowRootTemplates = 0;
+      let adoptedStyleTags = 0;
+      const indexHtmlPath = paths.siteDir ? path.join(paths.siteDir, 'index.html') : null;
+      if (indexHtmlPath && fs.existsSync(indexHtmlPath)) {
+        const html = await fsp.readFile(indexHtmlPath, 'utf8').catch(() => '');
+        shadowRootTemplates = (html.match(/shadowrootmode=["']open["']/gi) || []).length;
+        adoptedStyleTags = (html.match(/data-copyit-adopted-styles=/gi) || []).length;
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                id: match.id,
+                url: match.url,
+                title: match.title,
+                detectedTech: match.detectedTech || [],
+                capturedRoutes: match.capturedRoutes || [],
+                designTokens: match.designTokens || {},
+                components,
+                shadowRootTemplates,
+                adoptedStyleTags
+              },
+              null,
+              2
+            )
+          }
+        ]
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: `inspect_dom_structure failed: ${err?.message || String(err)}` }]
       };
     }
   }

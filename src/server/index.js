@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { detectAvailableBrowser } from '../crawler/browserLauncher.js';
+import { detectAllAvailableBrowsers, detectAvailableBrowser } from '../crawler/browserLauncher.js';
+import { createConfigStore, STORAGE_QUOTA_PRESETS, resolveUserDataDir } from '../utils/configStore.js';
 import { createJobQueue } from './jobQueue.js';
 import { createPreviewRouter } from './previewServer.js';
 
@@ -21,12 +23,18 @@ function readPackageVersion() {
   }
 }
 
-export async function startCopyItServer({ port = Number(process.env.PORT || 3000), dataDir = null } = {}) {
+export async function startCopyItServer({
+  port = Number(process.env.PORT || 3000),
+  dataDir = null,
+  userDataDir = null
+} = {}) {
   const resolvedDataDir = dataDir
     ? path.resolve(dataDir)
     : process.env.COPYIT_DATA_DIR
       ? path.resolve(process.env.COPYIT_DATA_DIR)
       : path.join(ROOT_DIR, 'data');
+
+  const resolvedUserDataDir = resolveUserDataDir(userDataDir || resolvedDataDir);
 
   const tempJobsDir = (dataDir || process.env.COPYIT_DATA_DIR)
     ? path.join(resolvedDataDir, 'temp', 'jobs')
@@ -34,12 +42,22 @@ export async function startCopyItServer({ port = Number(process.env.PORT || 3000
 
   await fsp.mkdir(tempJobsDir, { recursive: true });
   await fsp.mkdir(resolvedDataDir, { recursive: true });
+  await fsp.mkdir(resolvedUserDataDir, { recursive: true });
 
   const app = express();
   app.use(express.json({ limit: '5mb' }));
 
-  const jobQueue = createJobQueue({ tempRoot: tempJobsDir, dataDir: resolvedDataDir });
+  const configStore = createConfigStore({
+    userDataDir: resolvedUserDataDir,
+    defaultWorkspaceDir: resolvedDataDir
+  });
+  const jobQueue = createJobQueue({
+    tempRoot: tempJobsDir,
+    dataDir: resolvedDataDir,
+    configStore
+  });
   const appVersion = readPackageVersion();
+  const activeChildProcesses = new Set();
 
 function spawnDetachedCommand(cmd, args, options = {}) {
   return new Promise((resolve) => {
@@ -81,17 +99,317 @@ function resolveMcpServerPath() {
   return path.join(ROOT_DIR, 'mcp-server.js');
 }
 
+const MCP_TOOLS_CATALOG = [
+  {
+    name: 'clone_site',
+    summary: 'Captures a website locally (static, Next.js SPA, or WebGL), optionally crawling all same-domain routes, and outputs 1-exact-static/, 2-nextjs-app/, and SKILL.md.',
+    inputSchema: '{ url: string, preset?: "static"|"nextjs"|"webgl", fullSite?: boolean }'
+  },
+  {
+    name: 'get_site_skill',
+    summary: 'Returns the architectural SKILL.md blueprint (polarity, layer stack, shape grammar, fonts, motion, and contract) from cache or fresh capture.',
+    inputSchema: '{ url: string }'
+  },
+  {
+    name: 'inspect_dom_structure',
+    summary: 'Inspects extracted DOM structure, Declarative Shadow DOM templates, adoptedStyleSheets, fonts, color tokens, and Next.js components.',
+    inputSchema: '{ urlOrId: string }'
+  },
+  {
+    name: 'list_saved_clones',
+    summary: 'Lists locally saved clones with source URLs, presets, asset counts, captured routes, and folder paths.',
+    inputSchema: '{} (no required arguments)'
+  }
+];
+
+function getMcpClientTargets(mcpServerPath) {
+  const home = os.homedir();
+  const entry = {
+    command: 'node',
+    args: [mcpServerPath],
+    env: {
+      COPYIT_DATA_DIR: resolvedDataDir,
+      COPYIT_USER_DATA_DIR: resolvedUserDataDir
+    }
+  };
+  const payload = JSON.stringify({ mcpServers: { copyit: entry } }, null, 2);
+
+  return {
+    claude: {
+      id: 'claude',
+      label: 'Claude Code',
+      configPath: path.join(home, '.claude.json'),
+      canAutoInject: true,
+      json: payload
+    },
+    cursor: {
+      id: 'cursor',
+      label: 'Cursor',
+      configPath: path.join(home, '.cursor', 'mcp.json'),
+      canAutoInject: true,
+      json: payload
+    },
+    windsurf: {
+      id: 'windsurf',
+      label: 'Windsurf',
+      configPath: path.join(home, '.codeium', 'windsurf', 'mcp_config.json'),
+      canAutoInject: true,
+      json: payload
+    },
+    antigravity: {
+      id: 'antigravity',
+      label: 'Antigravity / Custom MCP',
+      configPath: path.join(home, '.gemini', 'config', 'mcp_config.json'),
+      canAutoInject: true,
+      json: payload
+    }
+  };
+}
+
 app.get('/api/system/status', (_req, res) => {
   const browser = detectAvailableBrowser();
+  const detectedBrowsers = detectAllAvailableBrowsers();
   const mcpServerPath = resolveMcpServerPath();
+  const config = configStore.readConfigSync();
   return res.json({
     browserFound: browser.found,
     browserName: browser.name,
     browserChannel: browser.channel,
+    detectedBrowsers,
     dataDir: resolvedDataDir,
+    userDataDir: resolvedUserDataDir,
     appVersion,
-    mcpServerPath
+    mcpServerPath,
+    onboardingCompleted: Boolean(config.onboardingCompleted),
+    onboardingVersion: Number(config.onboardingVersion || 2),
+    config
   });
+});
+
+app.get('/api/config', (_req, res) => {
+  return res.json({
+    config: configStore.readConfigSync(),
+    quotaPresets: Object.keys(STORAGE_QUOTA_PRESETS)
+  });
+});
+
+app.put('/api/config', async (req, res) => {
+  try {
+    const patch = req.body && typeof req.body === 'object' ? req.body : {};
+    const saved = await configStore.saveConfig(patch);
+    return res.json({ ok: true, config: saved });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/onboarding/complete', async (req, res) => {
+  try {
+    const patch = req.body && typeof req.body === 'object' ? req.body : {};
+    const saved = await configStore.saveConfig({
+      ...patch,
+      onboardingCompleted: true,
+      onboardingVersion: 2
+    });
+    return res.json({ ok: true, config: saved });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/onboarding/reset', async (_req, res) => {
+  try {
+    const saved = await configStore.saveConfig({
+      onboardingCompleted: false,
+      onboardingVersion: 2
+    });
+    return res.json({ ok: true, config: saved });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/analytics', async (_req, res) => {
+  try {
+    const summary = await jobQueue.getAnalyticsOverview();
+    return res.json(summary);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/storage', async (_req, res) => {
+  try {
+    const storage = await jobQueue.getStorageOverview();
+    return res.json(storage);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/jobs/:jobId/regenerate-skill', async (req, res) => {
+  try {
+    const result = await jobQueue.regenerateSkillForJob(req.params.jobId);
+    if (!result.ok) {
+      return res.status(result.statusCode || 400).json({ error: result.error });
+    }
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/mcp/status', (_req, res) => {
+  const mcpServerPath = resolveMcpServerPath();
+  const config = configStore.readConfigSync();
+  const enabledMap = config.mcp?.enabledTools || {};
+  return res.json({
+    transport: 'stdio',
+    status: fs.existsSync(mcpServerPath) ? 'ready' : 'missing',
+    mcpServerPath,
+    nodeCommand: 'node',
+    pid: process.pid,
+    uptimeSeconds: Math.round(process.uptime()),
+    dataDir: resolvedDataDir,
+    userDataDir: resolvedUserDataDir,
+    clients: getMcpClientTargets(mcpServerPath),
+    tools: MCP_TOOLS_CATALOG.map((t) => ({
+      ...t,
+      enabled: enabledMap[t.name] !== false
+    }))
+  });
+});
+
+app.post('/api/mcp/test', async (_req, res) => {
+  const mcpServerPath = resolveMcpServerPath();
+  if (!fs.existsSync(mcpServerPath)) {
+    return res.status(404).json({ ok: false, error: `MCP script not found at ${mcpServerPath}` });
+  }
+
+  const startMs = Date.now();
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn('node', [mcpServerPath], {
+        env: {
+          ...process.env,
+          COPYIT_DATA_DIR: resolvedDataDir,
+          COPYIT_USER_DATA_DIR: resolvedUserDataDir
+        },
+        stdio: ['pipe', 'pipe', 'pipe']
+      });
+      activeChildProcesses.add(child);
+
+      let stdoutBuf = '';
+      let stderrBuf = '';
+      let initAck = false;
+      let settled = false;
+
+      const finish = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        activeChildProcesses.delete(child);
+        try { child.kill(); } catch {}
+        fn(val);
+      };
+
+      const timer = setTimeout(() => {
+        finish(reject, new Error(`MCP handshake timed out. ${stderrBuf.trim()}`));
+      }, 8000);
+
+      child.once('error', (err) => finish(reject, err));
+      child.stderr.on('data', (d) => {
+        stderrBuf += d.toString();
+      });
+
+      child.stdout.on('data', (chunk) => {
+        stdoutBuf += chunk.toString();
+        const lines = stdoutBuf.split('\n');
+        stdoutBuf = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            const msg = JSON.parse(trimmed);
+            if (msg.id === 1 && !initAck) {
+              initAck = true;
+              const listReq = JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+              child.stdin.write(`${listReq}\n`);
+            } else if (msg.id === 2) {
+              const latencyMs = Math.max(1, Date.now() - startMs);
+              const tools = Array.isArray(msg.result?.tools) ? msg.result.tools.map((t) => t.name) : [];
+              finish(resolve, {
+                ok: true,
+                latencyMs,
+                pid: child.pid,
+                tools,
+                toolsCount: tools.length
+              });
+            }
+          } catch {}
+        }
+      });
+
+      const initReq = JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'copyit-handshake-probe', version: appVersion }
+        }
+      });
+      child.stdin.write(`${initReq}\n`);
+    });
+
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post('/api/mcp/inject', async (req, res) => {
+  try {
+    const clientKey = String(req.body?.client || '').trim().toLowerCase();
+    const mcpServerPath = resolveMcpServerPath();
+    const targets = getMcpClientTargets(mcpServerPath);
+    const target = targets[clientKey];
+    if (!target || !target.canAutoInject) {
+      return res.status(400).json({ error: `Unsupported MCP client target: ${clientKey}` });
+    }
+
+    const configFile = target.configPath;
+    await fsp.mkdir(path.dirname(configFile), { recursive: true });
+    let existing = {};
+    if (fs.existsSync(configFile)) {
+      try {
+        existing = JSON.parse(await fsp.readFile(configFile, 'utf8'));
+      } catch {
+        return res.status(400).json({ error: `Existing config at ${configFile} is not valid JSON.` });
+      }
+    }
+
+    const nextConfig = {
+      ...existing,
+      mcpServers: {
+        ...(existing.mcpServers && typeof existing.mcpServers === 'object' ? existing.mcpServers : {}),
+        copyit: {
+          command: 'node',
+          args: [mcpServerPath],
+          env: {
+            COPYIT_DATA_DIR: resolvedDataDir,
+            COPYIT_USER_DATA_DIR: resolvedUserDataDir
+          }
+        }
+      }
+    };
+
+    await fsp.writeFile(configFile, JSON.stringify(nextConfig, null, 2), 'utf8');
+    return res.json({ ok: true, client: clientKey, configPath: configFile });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/clone', (req, res) => {
@@ -346,13 +664,34 @@ app.get('/api/jobs/:jobId/download', (req, res) => {
   return res.download(job.zipPath, filename);
 });
 
+  const shutdownChildren = async () => {
+    try {
+      jobQueue.shutdownAll?.();
+    } catch {}
+    for (const child of Array.from(activeChildProcesses)) {
+      try {
+        child.kill();
+      } catch {}
+      activeChildProcesses.delete(child);
+    }
+  };
+
   return new Promise((resolve, reject) => {
     const server = app.listen(port, '127.0.0.1', () => {
       const addr = server.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : port;
       const url = `http://127.0.0.1:${actualPort}`;
       console.log(`CopyIt server listening at ${url} (dataDir: ${resolvedDataDir})`);
-      resolve({ server, port: actualPort, url, dataDir: resolvedDataDir, appVersion });
+      resolve({
+        server,
+        port: actualPort,
+        url,
+        dataDir: resolvedDataDir,
+        userDataDir: resolvedUserDataDir,
+        appVersion,
+        configStore,
+        shutdownChildren
+      });
     });
     server.on('error', (err) => {
       if (err.code === 'EADDRINUSE' && port !== 0) {
@@ -361,7 +700,16 @@ app.get('/api/jobs/:jobId/download', (req, res) => {
           const actualPort = typeof addr === 'object' && addr ? addr.port : 0;
           const url = `http://127.0.0.1:${actualPort}`;
           console.log(`CopyIt server listening at ${url} (dataDir: ${resolvedDataDir})`);
-          resolve({ server: fallbackServer, port: actualPort, url, dataDir: resolvedDataDir, appVersion });
+          resolve({
+            server: fallbackServer,
+            port: actualPort,
+            url,
+            dataDir: resolvedDataDir,
+            userDataDir: resolvedUserDataDir,
+            appVersion,
+            configStore,
+            shutdownChildren
+          });
         });
         fallbackServer.on('error', reject);
       } else {

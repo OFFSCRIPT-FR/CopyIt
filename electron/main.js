@@ -36,8 +36,10 @@ function sendUpdateStatus(payload) {
 function getAutoUpdater() {
   if (!updaterInstance) {
     updaterInstance = updaterPkg.autoUpdater;
+    const cfg = readUserDataConfigSync();
     updaterInstance.autoDownload = false;
     updaterInstance.autoInstallOnAppQuit = true;
+    updaterInstance.allowPrerelease = cfg?.updates?.releaseChannel === 'beta';
 
     updaterInstance.on('checking-for-update', () => {
       sendUpdateStatus({ state: 'checking' });
@@ -66,6 +68,9 @@ function getAutoUpdater() {
         state: 'downloaded',
         version: info?.version || ''
       });
+    });
+    updaterInstance.on('before-quit-for-update', () => {
+      void cleanupBeforeQuit();
     });
     updaterInstance.on('error', (err) => {
       sendUpdateStatus({
@@ -106,28 +111,81 @@ function getIconPath() {
   return path.join(ROOT_DIR, 'public', 'logo.png');
 }
 
-function getDesktopConfigPath() {
+function getUserDataConfigPath() {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function getLegacyDesktopConfigPath() {
   return path.join(app.getPath('userData'), 'desktop-config.json');
 }
 
-function readConfiguredDataDir() {
-  const defaultDir = app.getPath('userData');
+function readUserDataConfigSync() {
+  const cfgPath = getUserDataConfigPath();
+  if (!fs.existsSync(cfgPath)) return {};
   try {
-    const cfgPath = getDesktopConfigPath();
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-      if (cfg?.dataDir && typeof cfg.dataDir === 'string') {
-        return cfg.dataDir;
+    return JSON.parse(fs.readFileSync(cfgPath, 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+function readConfiguredDataDir() {
+  const userData = app.getPath('userData');
+  const cfg = readUserDataConfigSync();
+  if (cfg?.defaultWorkspaceDir && typeof cfg.defaultWorkspaceDir === 'string') {
+    return cfg.defaultWorkspaceDir;
+  }
+
+  try {
+    const legacyCfgPath = getLegacyDesktopConfigPath();
+    if (fs.existsSync(legacyCfgPath)) {
+      const legacy = JSON.parse(fs.readFileSync(legacyCfgPath, 'utf8'));
+      if (legacy?.dataDir && typeof legacy.dataDir === 'string') {
+        return legacy.dataDir;
       }
     }
   } catch {}
-  return defaultDir;
+
+  // Preserve existing v1.3.x clones stored directly in userData without disrupting upgrades
+  if (fs.existsSync(path.join(userData, 'history.json')) || fs.existsSync(path.join(userData, 'clones'))) {
+    return userData;
+  }
+
+  // Fresh install default in ~/Documents/CopyIt-Clones (strictly outside NSIS program install dir)
+  try {
+    return path.join(app.getPath('documents'), 'CopyIt-Clones');
+  } catch {
+    return userData;
+  }
 }
 
 async function saveConfiguredDataDir(dataDir) {
-  const cfgPath = getDesktopConfigPath();
-  await fsp.mkdir(path.dirname(cfgPath), { recursive: true });
-  await fsp.writeFile(cfgPath, JSON.stringify({ dataDir }, null, 2), 'utf8');
+  const legacyCfgPath = getLegacyDesktopConfigPath();
+  await fsp.mkdir(path.dirname(legacyCfgPath), { recursive: true });
+  await fsp.writeFile(legacyCfgPath, JSON.stringify({ dataDir }, null, 2), 'utf8');
+
+  const userCfgPath = getUserDataConfigPath();
+  const current = readUserDataConfigSync();
+  await fsp.writeFile(
+    userCfgPath,
+    JSON.stringify({ ...current, defaultWorkspaceDir: dataDir }, null, 2),
+    'utf8'
+  );
+}
+
+let updateShutdownDone = false;
+async function cleanupBeforeQuit() {
+  if (updateShutdownDone) return;
+  updateShutdownDone = true;
+  try {
+    await serverHandle?.shutdownChildren?.();
+  } catch {}
+  if (serverHandle?.server) {
+    try {
+      serverHandle.server.closeAllConnections?.();
+      serverHandle.server.close();
+    } catch {}
+  }
 }
 
 function createSplashWindow() {
@@ -138,7 +196,7 @@ function createSplashWindow() {
     resizable: false,
     movable: true,
     center: true,
-    backgroundColor: '#070709',
+    backgroundColor: '#050507',
     icon: getIconPath(),
     show: true,
     webPreferences: {
@@ -160,7 +218,7 @@ function createMainWindow(targetUrl) {
     minHeight: 720,
     frame: false,
     titleBarStyle: 'hidden',
-    backgroundColor: '#070709',
+    backgroundColor: '#050507',
     icon: getIconPath(),
     show: false,
     webPreferences: {
@@ -275,10 +333,16 @@ ipcMain.handle('copyit:pick-folder', async () => {
 
   try {
     const oldPort = serverHandle?.port || 3000;
+    await serverHandle?.shutdownChildren?.();
     if (serverHandle?.server) {
+      serverHandle.server.closeAllConnections?.();
       await new Promise((r) => serverHandle.server.close(r));
     }
-    serverHandle = await startCopyItServer({ port: oldPort, dataDir: chosenDir });
+    serverHandle = await startCopyItServer({
+      port: oldPort,
+      dataDir: chosenDir,
+      userDataDir: app.getPath('userData')
+    });
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.loadURL(serverHandle.url);
     }
@@ -296,7 +360,10 @@ ipcMain.handle('copyit:update-check', async () => {
     return { ok: true, packaged: false, version: app.getVersion() };
   }
   try {
-    const res = await getAutoUpdater().checkForUpdates();
+    const cfg = readUserDataConfigSync();
+    const updater = getAutoUpdater();
+    updater.allowPrerelease = cfg?.updates?.releaseChannel === 'beta';
+    const res = await updater.checkForUpdates();
     return { ok: true, updateInfo: res?.updateInfo || null };
   } catch (err) {
     sendUpdateStatus({ state: 'error', message: err?.message || String(err) });
@@ -318,9 +385,12 @@ ipcMain.handle('copyit:update-download', async () => {
   }
 });
 
-ipcMain.handle('copyit:update-install', () => {
+ipcMain.handle('copyit:update-install', async () => {
   if (!app.isPackaged) return false;
-  getAutoUpdater().quitAndInstall(true, true);
+  await cleanupBeforeQuit();
+  setImmediate(() => {
+    getAutoUpdater().quitAndInstall(false, true);
+  });
   return true;
 });
 
@@ -330,24 +400,33 @@ app.whenReady().then(async () => {
   }
   createSplashWindow();
   const initialDataDir = readConfiguredDataDir();
-  serverHandle = await startCopyItServer({ port: 3000, dataDir: initialDataDir });
+  const userDataDir = app.getPath('userData');
+  serverHandle = await startCopyItServer({
+    port: 3000,
+    dataDir: initialDataDir,
+    userDataDir
+  });
   createMainWindow(serverHandle.url);
 
   void recordUniqueInstallOnce();
-  if (app.isPackaged) {
+  const cfg = readUserDataConfigSync();
+  const shouldAutoCheck = cfg?.updates?.autoCheckOnLaunch !== false;
+  if (app.isPackaged && shouldAutoCheck) {
     setTimeout(() => {
       manualUpdateCheck = false;
-      getAutoUpdater().checkForUpdates().catch(() => {});
+      const updater = getAutoUpdater();
+      updater.allowPrerelease = cfg?.updates?.releaseChannel === 'beta';
+      updater.checkForUpdates().catch(() => {});
     }, 2500);
   }
 });
 
+app.on('before-quit', () => {
+  void cleanupBeforeQuit();
+});
+
 app.on('window-all-closed', () => {
-  if (serverHandle?.server) {
-    try {
-      serverHandle.server.close();
-    } catch {}
-  }
+  void cleanupBeforeQuit();
   if (process.platform !== 'darwin') {
     app.quit();
   }

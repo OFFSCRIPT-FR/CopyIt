@@ -56,7 +56,11 @@ export async function captureWebsite({
     snapshotDomFallback = false,
     crawlMode = 'single',
     maxPages = 1,
-    persistentProfileDir = null
+    persistentProfileDir = null,
+    viewportWidth = 1440,
+    viewportHeight = 900,
+    shadowDomDeepCapture = true,
+    networkIdleTimeoutMs = 1400
   } = options;
 
   const effectiveCrawlMode = crawlMode === 'full' || Number(maxPages) > 1 ? 'full' : 'single';
@@ -120,7 +124,12 @@ export async function captureWebsite({
   try {
     throwIfAborted();
     onStatus?.('launching_browser', headful ? 'Launching visible Chromium window...' : 'Launching headless Chromium...');
-    const launched = await launchCaptureBrowser({ headful, persistentProfileDir });
+    const launched = await launchCaptureBrowser({
+      headful,
+      persistentProfileDir,
+      viewportWidth,
+      viewportHeight
+    });
     browser = launched.browser;
     context = launched.context;
     const { page, userAgent, bringWindowToFront } = launched;
@@ -205,7 +214,10 @@ export async function captureWebsite({
 
     onStatus?.('settling', 'Waiting for initial scripts, fonts, and WebGL assets...');
     await page.waitForLoadState('load', { timeout: 20_000 }).catch(() => {});
-    await waitForNetworkSettle(interceptor.getPendingRequestCount, { quietMs: 1400, maxWaitMs: 12_000 });
+    await waitForNetworkSettle(interceptor.getPendingRequestCount, {
+      quietMs: Math.max(400, Number(networkIdleTimeoutMs) || 1400),
+      maxWaitMs: 12_000
+    });
     throwIfAborted();
 
     onStatus?.('scrolling', 'Running 200px smooth-scroll & lazy-load capture pass...');
@@ -236,7 +248,14 @@ export async function captureWebsite({
     const mainDoc = interceptor.getMainDocument();
     const rawNavForFinalUrl = interceptor.getCapturedHtmlForUrl?.(finalUrl) || '';
     let htmlContent = mainDoc.html || rawNavForFinalUrl || '';
-    const serializedDom = await serializeFullDom(page);
+    const serializedDom =
+      shadowDomDeepCapture !== false
+        ? await serializeFullDom(page)
+        : {
+            html: await page.content().catch(() => ''),
+            shadowRootCount: 0,
+            adoptedSheetCount: 0
+          };
     const hydratedHtml = serializedDom.html || '';
 
     if (serializedDom.shadowRootCount > 0 || serializedDom.adoptedSheetCount > 0) {

@@ -40,7 +40,8 @@ const VIEW_TITLES = {
   capture: 'New Capture',
   generating: 'Generating Clone',
   complete: 'Final Download & Inspector',
-  studio: 'Skill Studio'
+  studio: 'Skill Studio',
+  settings: 'Settings, Analytics & MCP'
 };
 
 const STATUS_STAGE_MAP = {
@@ -85,9 +86,12 @@ const state = {
   showAllColors: false,
   studioMode: 'blueprint',
   studioFullscreen: false,
-  theme: 'light',
+  theme: 'dark',
   logs: [],
-  history: []
+  history: [],
+  appConfig: null,
+  mcpData: null,
+  selectedMcpClient: 'claude'
 };
 
 const el = {
@@ -105,6 +109,8 @@ const el = {
   railCapture: document.getElementById('rail-capture'),
   railInspector: document.getElementById('rail-inspector'),
   railStudio: document.getElementById('rail-studio'),
+  railSettings: document.getElementById('rail-settings'),
+  btnOpenMcpDrawer: document.getElementById('btn-open-mcp-drawer'),
 
   // Sidebar
   btnSidebarNew: document.getElementById('btn-sidebar-new'),
@@ -253,12 +259,72 @@ const el = {
   obBrowserBadge: document.getElementById('ob-browser-badge'),
   obBrowserName: document.getElementById('ob-browser-name'),
   obBrowserDetail: document.getElementById('ob-browser-detail'),
+  obBrowsersList: document.getElementById('ob-browsers-list'),
   obDataDir: document.getElementById('ob-data-dir'),
   btnObChangeFolder: document.getElementById('btn-ob-change-folder'),
+  obQuotaPills: document.querySelectorAll('[data-ob-quota]'),
+  obMcpButtons: document.querySelectorAll('[data-ob-mcp-copy]'),
   btnObSkip: document.getElementById('btn-ob-skip'),
   btnObPrev: document.getElementById('btn-ob-prev'),
   btnObNext: document.getElementById('btn-ob-next'),
   btnObLaunch: document.getElementById('btn-ob-launch'),
+
+  // Settings, Analytics, Storage & MCP Control Center
+  viewSettings: document.getElementById('view-settings'),
+  settingsTabs: document.querySelectorAll('.settings-tab-btn[data-settings-tab]'),
+  settingsPanels: document.querySelectorAll('.settings-tab-panel[data-settings-panel]'),
+  btnRefreshAnalytics: document.getElementById('btn-refresh-analytics'),
+  anTotalSites: document.getElementById('an-total-sites'),
+  anTotalSkills: document.getElementById('an-total-skills'),
+  anTokensSaved: document.getElementById('an-tokens-saved'),
+  anAvgTime: document.getElementById('an-avg-time'),
+  anSampleCount: document.getElementById('an-sample-count'),
+  anTotalFootprint: document.getElementById('an-total-footprint'),
+  analyticsSparkline: document.getElementById('analytics-sparkline'),
+  anBarStatic: document.getElementById('an-bar-static'),
+  anBarNext: document.getElementById('an-bar-next'),
+  anBarSkill: document.getElementById('an-bar-skill'),
+  anValStatic: document.getElementById('an-val-static'),
+  anValNext: document.getElementById('an-val-next'),
+  anValSkill: document.getElementById('an-val-skill'),
+
+  smUsedQuota: document.getElementById('sm-used-quota'),
+  smSegStatic: document.getElementById('sm-seg-static'),
+  smSegNext: document.getElementById('sm-seg-next'),
+  smSegAssets: document.getElementById('sm-seg-assets'),
+  smQuotaPills: document.querySelectorAll('#sm-quota-pills [data-quota]'),
+  optAutoCleanup: document.getElementById('opt-auto-cleanup'),
+  optCleanupThreshold: document.getElementById('opt-cleanup-threshold'),
+  smThresholdLabel: document.getElementById('sm-threshold-label'),
+  storageClonesList: document.getElementById('storage-clones-list'),
+
+  cfgAutoOpenFolder: document.getElementById('cfg-auto-open-folder'),
+  cfgOptimizeAssets: document.getElementById('cfg-optimize-assets'),
+  cfgDefaultPreset: document.getElementById('cfg-default-preset'),
+  cfgViewportSize: document.getElementById('cfg-viewport-size'),
+  cfgShadowDom: document.getElementById('cfg-shadow-dom'),
+  cfgHeadfulDebug: document.getElementById('cfg-headful-debug'),
+  cfgIdleTimeout: document.getElementById('cfg-idle-timeout'),
+  cfgIdleTimeoutVal: document.getElementById('cfg-idle-timeout-val'),
+  cfgAutoUpdate: document.getElementById('cfg-auto-update'),
+  cfgReleaseChannel: document.getElementById('cfg-release-channel'),
+  cfgWorkspaceDirText: document.getElementById('cfg-workspace-dir-text'),
+  btnCfgChangeFolder: document.getElementById('btn-cfg-change-folder'),
+  btnCfgCheckUpdates: document.getElementById('btn-cfg-check-updates'),
+  btnCfgResetOnboarding: document.getElementById('btn-cfg-reset-onboarding'),
+
+  mcpTransportBadge: document.getElementById('mcp-transport-badge'),
+  mcpPidBadge: document.getElementById('mcp-pid-badge'),
+  mcpScriptPath: document.getElementById('mcp-script-path'),
+  mcpLatencyBadge: document.getElementById('mcp-latency-badge'),
+  btnMcpTestHandshake: document.getElementById('btn-mcp-test-handshake'),
+  mcpClientTabs: document.querySelectorAll('.mcp-client-tab[data-mcp-client]'),
+  mcpTargetConfigPath: document.getElementById('mcp-target-config-path'),
+  mcpJsonPreview: document.getElementById('mcp-json-preview'),
+  btnMcpCopyJson: document.getElementById('btn-mcp-copy-json'),
+  btnMcpAutoInject: document.getElementById('btn-mcp-auto-inject'),
+  mcpToolsCount: document.getElementById('mcp-tools-count'),
+  mcpToolsList: document.getElementById('mcp-tools-list'),
 
   toastRegion: document.getElementById('toast-region')
 };
@@ -350,10 +416,7 @@ function initTheme() {
   try {
     saved = localStorage.getItem('copyit-theme');
   } catch {}
-  if (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    saved = 'dark';
-  }
-  applyTheme(saved || 'light');
+  applyTheme(saved || 'dark');
 }
 
 function setStudioFullscreen(active) {
@@ -407,13 +470,17 @@ function switchView(targetView) {
   document.getElementById('view-generating').setAttribute('aria-hidden', String(targetView !== 'generating'));
   document.getElementById('view-complete').setAttribute('aria-hidden', String(targetView !== 'complete'));
   el.viewStudio.setAttribute('aria-hidden', String(targetView !== 'studio'));
+  if (el.viewSettings) el.viewSettings.setAttribute('aria-hidden', String(targetView !== 'settings'));
 
   if (el.railCapture) el.railCapture.classList.toggle('is-active', targetView === 'capture' || targetView === 'generating');
   if (el.railInspector) el.railInspector.classList.toggle('is-active', targetView === 'complete');
   if (el.railStudio) el.railStudio.classList.toggle('is-active', targetView === 'studio');
+  if (el.railSettings) el.railSettings.classList.toggle('is-active', targetView === 'settings');
 
   if (targetView === 'capture') {
     loadHistory();
+  } else if (targetView === 'settings') {
+    refreshAllSettingsPanels();
   }
   renderHistory();
 }
@@ -1578,12 +1645,18 @@ async function loadHistory() {
 
     const totalBytes = Number(data.totalDiskBytes || 0);
     const tempBytes = Number(data.tempBytes || 0);
+    const quotaBytes = data.quotaBytes !== undefined ? Number(data.quotaBytes) : 10 * 1024 * 1024 * 1024;
+    const quotaLabel = data.quotaLabel || '10 GB';
     const formatted = formatStorageMB(totalBytes);
-    el.sidebarStorageLabel.textContent = formatted;
+    el.sidebarStorageLabel.textContent =
+      quotaBytes > 0 ? `${formatted} / ${quotaLabel}` : `${formatted} · Unlimited`;
     el.sidebarTempLabel.textContent = `${formatStorageMB(tempBytes)} temp`;
     el.btnPurgeTemp.disabled = tempBytes === 0;
-    const totalMB = totalBytes / (1024 * 1024);
-    el.sidebarStorageFill.style.width = `${Math.min(100, Math.max(totalBytes > 0 ? 4 : 0, (totalMB / 1024) * 100))}%`;
+    const pct =
+      quotaBytes > 0
+        ? Math.min(100, Math.max(totalBytes > 0 ? 3 : 0, (totalBytes / quotaBytes) * 100))
+        : Math.min(100, totalBytes > 0 ? 12 : 0);
+    el.sidebarStorageFill.style.width = `${pct}%`;
 
     renderHistory();
   } catch {
@@ -1735,6 +1808,600 @@ async function postJobAction(endpoint, successMessage) {
   }
 }
 
+async function copyMcpConfig() {
+  try {
+    const res = await fetch('/api/system/status');
+    const info = res.ok ? await res.json() : {};
+    const mcpServerPath = info.mcpServerPath || 'mcp-server.js';
+    const dataDir = info.dataDir || '';
+    const serverEntry = {
+      command: 'node',
+      args: [mcpServerPath]
+    };
+    if (dataDir) {
+      serverEntry.env = { COPYIT_DATA_DIR: dataDir };
+    }
+    const configPayload = JSON.stringify({ mcpServers: { copyit: serverEntry } }, null, 2);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(configPayload);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = configPayload;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    toast(`Copied CopyIt MCP config (${mcpServerPath}) to clipboard!`);
+  } catch (err) {
+    toast(err?.message || 'Failed to copy MCP config', true);
+  }
+}
+
+let onboardingStep = 1;
+let onboardingAutoOpened = false;
+
+async function refreshSystemStatusForOnboarding() {
+  try {
+    const res = await fetch('/api/system/status');
+    if (!res.ok) throw new Error('Status unavailable');
+    const info = await res.json();
+    if (info.config) {
+      state.appConfig = info.config;
+      syncOnboardingQuotaUI(info.config.storageQuotaLabel || '10 GB');
+    }
+    if (el.desktopVersionBadge && info.appVersion && updaterUiState.mode === 'idle') {
+      el.desktopVersionBadge.textContent = `v${info.appVersion}`;
+    }
+    if (el.obDataDir && info.dataDir) {
+      el.obDataDir.textContent = info.dataDir;
+    }
+    if (el.cfgWorkspaceDirText && info.dataDir) {
+      el.cfgWorkspaceDirText.textContent = info.dataDir;
+    }
+    if (el.sidebarBrowserDot && el.sidebarBrowserName) {
+      el.sidebarBrowserDot.classList.toggle('is-ok', Boolean(info.browserFound));
+      el.sidebarBrowserDot.classList.toggle('is-warn', !info.browserFound);
+      el.sidebarBrowserName.textContent = info.browserFound
+        ? `${info.browserName} (${info.browserChannel || 'local'})`
+        : 'No Chromium found';
+    }
+    if (el.obBrowserBadge && el.obBrowserName && el.obBrowserDetail) {
+      if (info.browserFound) {
+        el.obBrowserBadge.textContent = 'Verified';
+        el.obBrowserBadge.className = 'ob-status-badge is-ok';
+        el.obBrowserName.textContent = `${info.browserName} Ready`;
+        el.obBrowserDetail.textContent = `Detected local ${info.browserName} (${info.browserChannel || 'local'}) — zero downloads needed.`;
+      } else {
+        el.obBrowserBadge.textContent = 'Not Found';
+        el.obBrowserBadge.className = 'ob-status-badge is-warn';
+        el.obBrowserName.textContent = 'No Chromium Browser Detected';
+        el.obBrowserDetail.textContent = 'Install Google Chrome, Microsoft Edge, or Brave to run captures.';
+      }
+    }
+    if (el.obBrowsersList) {
+      const list = Array.isArray(info.detectedBrowsers) ? info.detectedBrowsers : [];
+      el.obBrowsersList.innerHTML = '';
+      if (list.length === 0) {
+        const emptyRow = document.createElement('div');
+        emptyRow.className = 'ob-browser-row';
+        emptyRow.innerHTML = `<span class="ob-browser-row-left">No Chromium binaries detected on PATH</span><span class="mono-meta">Missing</span>`;
+        el.obBrowsersList.appendChild(emptyRow);
+      } else {
+        list.forEach((b) => {
+          const row = document.createElement('div');
+          row.className = 'ob-browser-row';
+          const left = document.createElement('span');
+          left.className = 'ob-browser-row-left';
+          const dot = document.createElement('span');
+          dot.className = 'ob-browser-dot';
+          const title = document.createElement('strong');
+          title.textContent = b.name || 'Chromium';
+          left.append(dot, title);
+          const right = document.createElement('span');
+          right.className = 'ob-browser-path';
+          right.title = b.executablePath || '';
+          right.textContent = b.executablePath || b.channel || 'local';
+          row.append(left, right);
+          el.obBrowsersList.appendChild(row);
+        });
+      }
+    }
+
+    // Persistent userData/config.json check: never re-triggers across app updates once completed
+    if (window.copyitDesktop?.isDesktop && !info.onboardingCompleted && !onboardingAutoOpened) {
+      onboardingAutoOpened = true;
+      openOnboarding();
+    }
+  } catch {}
+}
+
+function syncOnboardingQuotaUI(label) {
+  el.obQuotaPills?.forEach((pill) => {
+    pill.classList.toggle('is-active', pill.dataset.obQuota === label);
+  });
+}
+
+function setOnboardingStep(step) {
+  onboardingStep = Math.max(1, Math.min(3, Number(step) || 1));
+  el.obStep1?.classList.toggle('hidden', onboardingStep !== 1);
+  el.obStep2?.classList.toggle('hidden', onboardingStep !== 2);
+  el.obStep3?.classList.toggle('hidden', onboardingStep !== 3);
+  el.btnObPrev?.classList.toggle('hidden', onboardingStep === 1);
+  el.btnObNext?.classList.toggle('hidden', onboardingStep === 3);
+  el.btnObLaunch?.classList.toggle('hidden', onboardingStep !== 3);
+
+  el.obStepDots.forEach((dot) => {
+    const n = Number(dot.dataset.obDot);
+    dot.classList.toggle('is-active', n === onboardingStep);
+    dot.classList.toggle('is-done', n < onboardingStep);
+  });
+
+  if (onboardingStep === 1 || onboardingStep === 2) {
+    refreshSystemStatusForOnboarding();
+  }
+}
+
+function openOnboarding() {
+  if (!el.onboardingModal) return;
+  setOnboardingStep(1);
+  el.onboardingModal.classList.remove('hidden');
+  el.onboardingModal.setAttribute('aria-hidden', 'false');
+}
+
+async function closeOnboarding(markDone = true) {
+  if (!el.onboardingModal) return;
+  el.onboardingModal.classList.add('hidden');
+  el.onboardingModal.setAttribute('aria-hidden', 'true');
+  if (markDone) {
+    try {
+      const selectedPill = Array.from(el.obQuotaPills || []).find((p) => p.classList.contains('is-active'));
+      const quotaLabel = selectedPill?.dataset?.obQuota || state.appConfig?.storageQuotaLabel || '10 GB';
+      await fetch('/api/onboarding/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storageQuotaLabel: quotaLabel })
+      });
+      loadHistory();
+    } catch {}
+  }
+}
+
+function activateSettingsTab(tabKey) {
+  const target = tabKey || 'analytics';
+  el.settingsTabs?.forEach((btn) => {
+    const active = btn.dataset.settingsTab === target;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  el.settingsPanels?.forEach((panel) => {
+    panel.classList.toggle('is-active', panel.dataset.settingsPanel === target);
+  });
+  if (target === 'analytics') {
+    loadAnalytics();
+    loadStorageManager();
+  } else if (target === 'preferences') {
+    loadSettingsConfig();
+  } else if (target === 'mcp') {
+    loadMcpCenter();
+  }
+}
+
+function animateMetricCounter(elNode, targetValue, formatter = (v) => String(Math.round(v))) {
+  if (!elNode) return;
+  const end = Number(targetValue) || 0;
+  const duration = 520;
+  const start = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    elNode.textContent = formatter(end * eased);
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+async function loadAnalytics() {
+  try {
+    const res = await fetch('/api/analytics');
+    if (!res.ok) return;
+    const data = await res.json();
+
+    animateMetricCounter(el.anTotalSites, data.totalSitesCloned || 0, (v) => String(Math.round(v)));
+    animateMetricCounter(el.anTotalSkills, data.totalSkillsGenerated || 0, (v) => String(Math.round(v)));
+    animateMetricCounter(el.anTokensSaved, data.estimatedTokensSaved || 0, (v) => {
+      const n = Math.round(v);
+      return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+    });
+    animateMetricCounter(el.anAvgTime, (Number(data.avgCaptureMs || 0) / 1000), (v) => `${v.toFixed(1)}s`);
+
+    const samples = Array.isArray(data.captureSamples) ? data.captureSamples : [];
+    if (el.anSampleCount) {
+      el.anSampleCount.textContent = `${samples.length} capture${samples.length === 1 ? '' : 's'}`;
+    }
+    if (el.analyticsSparkline) {
+      el.analyticsSparkline.innerHTML = '';
+      if (samples.length === 0) {
+        for (let i = 0; i < 10; i++) {
+          const bar = document.createElement('div');
+          bar.className = 'spark-bar';
+          bar.style.height = '12%';
+          el.analyticsSparkline.appendChild(bar);
+        }
+      } else {
+        const maxVal = Math.max(1, ...samples.map((s) => Number(s.tokensSaved || 1)));
+        samples.forEach((s, idx) => {
+          const bar = document.createElement('div');
+          bar.className = `spark-bar${idx === samples.length - 1 ? ' is-accent' : ''}`;
+          const pct = Math.max(12, Math.round((Number(s.tokensSaved || 0) / maxVal) * 100));
+          bar.style.height = `${pct}%`;
+          bar.title = `${s.domain || 'site'}: ~${Number(s.tokensSaved || 0).toLocaleString()} tokens saved`;
+          el.analyticsSparkline.appendChild(bar);
+        });
+      }
+    }
+
+    const fb = data.formatBreakdown || {};
+    const totalFmt = Math.max(1, Number(fb.staticBytes || 0) + Number(fb.nextBytes || 0) + Number(fb.skillBytes || 0));
+    if (el.anTotalFootprint) {
+      el.anTotalFootprint.textContent = formatStorageMB(Number(fb.staticBytes || 0) + Number(fb.nextBytes || 0) + Number(fb.assetsBytes || 0));
+    }
+    if (el.anBarStatic) el.anBarStatic.style.width = `${Math.max(fb.staticBytes > 0 ? 4 : 0, Math.round((Number(fb.staticBytes || 0) / totalFmt) * 100))}%`;
+    if (el.anBarNext) el.anBarNext.style.width = `${Math.max(fb.nextBytes > 0 ? 4 : 0, Math.round((Number(fb.nextBytes || 0) / totalFmt) * 100))}%`;
+    if (el.anBarSkill) el.anBarSkill.style.width = `${Math.max(fb.skillBytes > 0 ? 4 : 0, Math.round((Number(fb.skillBytes || 0) / totalFmt) * 100))}%`;
+
+    if (el.anValStatic) el.anValStatic.textContent = formatStorageMB(fb.staticBytes || 0);
+    if (el.anValNext) el.anValNext.textContent = formatStorageMB(fb.nextBytes || 0);
+    if (el.anValSkill) {
+      const kb = Math.round((Number(fb.skillBytes || 0) / 1024) * 10) / 10;
+      el.anValSkill.textContent = `${kb} KB`;
+    }
+  } catch {}
+}
+
+async function loadStorageManager() {
+  try {
+    const res = await fetch('/api/storage');
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const total = Number(data.totalDiskBytes || 0);
+    const quotaBytes = Number(data.quotaBytes || 0);
+    const quotaLabel = data.quotaLabel || '10 GB';
+
+    if (el.smUsedQuota) {
+      el.smUsedQuota.textContent = quotaBytes > 0 ? `${formatStorageMB(total)} / ${quotaLabel}` : `${formatStorageMB(total)} / Unlimited`;
+    }
+
+    const bd = data.breakdown || {};
+    const bdTotal = Math.max(1, Number(bd.staticBytes || 0) + Number(bd.nextBytes || 0) + Number(bd.assetsBytes || 0));
+    if (el.smSegStatic) el.smSegStatic.style.width = `${Math.round((Number(bd.staticBytes || 0) / bdTotal) * 100)}%`;
+    if (el.smSegNext) el.smSegNext.style.width = `${Math.round((Number(bd.nextBytes || 0) / bdTotal) * 100)}%`;
+    if (el.smSegAssets) el.smSegAssets.style.width = `${Math.round((Number(bd.assetsBytes || 0) / bdTotal) * 100)}%`;
+
+    el.smQuotaPills?.forEach((pill) => {
+      pill.classList.toggle('is-active', pill.dataset.quota === quotaLabel);
+    });
+    if (el.optAutoCleanup) el.optAutoCleanup.checked = Boolean(data.autoCleanupEnabled);
+    if (el.optCleanupThreshold) el.optCleanupThreshold.value = String(data.autoCleanupThresholdPct || 90);
+    if (el.smThresholdLabel) el.smThresholdLabel.textContent = `${data.autoCleanupThresholdPct || 90}%`;
+
+    if (el.storageClonesList) {
+      el.storageClonesList.innerHTML = '';
+      const clones = Array.isArray(data.clones) ? data.clones : [];
+      if (clones.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'storage-clone-row';
+        empty.innerHTML = `<div class="storage-clone-meta"><div class="storage-clone-title">No local clones stored yet</div><div class="storage-clone-sub">Captured websites will appear here with per-project breakdowns.</div></div>`;
+        el.storageClonesList.appendChild(empty);
+        return;
+      }
+
+      clones.forEach((c) => {
+        const row = document.createElement('div');
+        row.className = 'storage-clone-row';
+
+        const meta = document.createElement('div');
+        meta.className = 'storage-clone-meta';
+        const title = document.createElement('div');
+        title.className = 'storage-clone-title';
+        title.textContent = c.domain || c.title || c.id;
+        const sub = document.createElement('div');
+        sub.className = 'storage-clone-sub';
+        const b = c.breakdown || {};
+        const dt = c.createdAt ? new Date(c.createdAt).toLocaleDateString() : '';
+        sub.textContent = `${formatStorageMB(c.diskBytes || 0)} total · Static ${formatStorageMB(b.staticBytes || 0)} · Next.js ${formatStorageMB(b.nextBytes || 0)} · Assets ${formatStorageMB(b.assetsBytes || 0)}${dt ? ` · ${dt}` : ''}`;
+        meta.append(title, sub);
+
+        const actions = document.createElement('div');
+        actions.className = 'storage-clone-actions';
+
+        const btnOpen = document.createElement('button');
+        btnOpen.type = 'button';
+        btnOpen.className = 'btn btn-secondary btn-sm';
+        btnOpen.textContent = 'Open Folder';
+        btnOpen.addEventListener('click', async () => {
+          const r = await fetch(`/api/jobs/${encodeURIComponent(c.id)}/open-folder`, { method: 'POST' });
+          if (r.ok) toast(`Opened ${c.domain || c.id} folder`);
+          else toast('Could not open folder', true);
+        });
+
+        const btnRegen = document.createElement('button');
+        btnRegen.type = 'button';
+        btnRegen.className = 'btn btn-secondary btn-sm';
+        btnRegen.textContent = 'Re-generate SKILL.md';
+        btnRegen.addEventListener('click', async () => {
+          btnRegen.disabled = true;
+          btnRegen.textContent = 'Regenerating...';
+          try {
+            const r = await fetch(`/api/jobs/${encodeURIComponent(c.id)}/regenerate-skill`, { method: 'POST' });
+            const out = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(out.error || 'Failed');
+            toast(`Regenerated SKILL.md for ${c.domain || c.id}`);
+            loadAnalytics();
+            loadStorageManager();
+          } catch (err) {
+            toast(err.message, true);
+          } finally {
+            btnRegen.disabled = false;
+            btnRegen.textContent = 'Re-generate SKILL.md';
+          }
+        });
+
+        const btnDel = document.createElement('button');
+        btnDel.type = 'button';
+        btnDel.className = 'btn btn-ghost btn-sm';
+        btnDel.textContent = 'Delete';
+        btnDel.addEventListener('click', async () => {
+          const r = await fetch(`/api/jobs/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+          if (r.ok) {
+            toast(`Deleted ${c.domain || c.id}`);
+            if (state.activeJobId === c.id) state.activeJobId = null;
+            await Promise.all([loadHistory(), loadStorageManager(), loadAnalytics()]);
+          } else {
+            toast('Delete failed', true);
+          }
+        });
+
+        actions.append(btnOpen, btnRegen, btnDel);
+        row.append(meta, actions);
+        el.storageClonesList.appendChild(row);
+      });
+    }
+  } catch {}
+}
+
+async function saveConfigPatch(patch, notifyMsg = '') {
+  try {
+    const res = await fetch('/api/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    });
+    const data = await res.json();
+    if (res.ok && data.config) {
+      state.appConfig = data.config;
+      if (notifyMsg) toast(notifyMsg);
+    }
+    return data.config;
+  } catch {
+    return null;
+  }
+}
+
+async function loadSettingsConfig() {
+  try {
+    const res = await fetch('/api/config');
+    if (!res.ok) return;
+    const { config } = await res.json();
+    if (!config) return;
+    state.appConfig = config;
+
+    if (el.cfgAutoOpenFolder) el.cfgAutoOpenFolder.checked = Boolean(config.outputs?.autoOpenFolder);
+    if (el.cfgOptimizeAssets) el.cfgOptimizeAssets.checked = config.outputs?.optimizeAssets !== false;
+    if (el.cfgDefaultPreset) el.cfgDefaultPreset.value = config.outputs?.defaultPreset || 'auto';
+    if (el.cfgViewportSize) {
+      const vp = `${config.captureEngine?.viewportWidth || 1440}x${config.captureEngine?.viewportHeight || 900}`;
+      el.cfgViewportSize.value = vp;
+    }
+    if (el.cfgShadowDom) el.cfgShadowDom.checked = config.captureEngine?.shadowDomDeepCapture !== false;
+    if (el.cfgHeadfulDebug) el.cfgHeadfulDebug.checked = Boolean(config.captureEngine?.headfulDebug);
+    if (el.cfgIdleTimeout) el.cfgIdleTimeout.value = String(config.captureEngine?.networkIdleTimeoutMs || 1400);
+    if (el.cfgIdleTimeoutVal) el.cfgIdleTimeoutVal.textContent = `${config.captureEngine?.networkIdleTimeoutMs || 1400}ms`;
+    if (el.cfgAutoUpdate) el.cfgAutoUpdate.checked = config.updates?.autoCheckOnLaunch !== false;
+    if (el.cfgReleaseChannel) el.cfgReleaseChannel.value = config.updates?.releaseChannel || 'stable';
+    if (el.cfgWorkspaceDirText && config.defaultWorkspaceDir) {
+      el.cfgWorkspaceDirText.textContent = config.defaultWorkspaceDir;
+    }
+  } catch {}
+}
+
+function renderMcpClientPreview() {
+  if (!state.mcpData?.clients) return;
+  const client = state.mcpData.clients[state.selectedMcpClient] || state.mcpData.clients.claude;
+  if (!client) return;
+  if (el.mcpTargetConfigPath) el.mcpTargetConfigPath.textContent = client.configPath;
+  if (el.mcpJsonPreview) {
+    el.mcpJsonPreview.innerHTML = '';
+    const code = document.createElement('code');
+    code.textContent = client.json;
+    el.mcpJsonPreview.appendChild(code);
+  }
+}
+
+async function loadMcpCenter() {
+  try {
+    const res = await fetch('/api/mcp/status');
+    if (!res.ok) return;
+    const data = await res.json();
+    state.mcpData = data;
+
+    if (el.mcpTransportBadge) el.mcpTransportBadge.textContent = `${data.transport || 'stdio'} · ${data.status || 'ready'}`;
+    if (el.mcpPidBadge) el.mcpPidBadge.textContent = `PID ${data.pid || '--'} · up ${data.uptimeSeconds || 0}s`;
+    if (el.mcpScriptPath) el.mcpScriptPath.textContent = data.mcpServerPath || 'mcp-server.js';
+    renderMcpClientPreview();
+
+    if (el.mcpToolsCount) el.mcpToolsCount.textContent = `${(data.tools || []).length} tools`;
+    if (el.mcpToolsList) {
+      el.mcpToolsList.innerHTML = '';
+      (data.tools || []).forEach((tool) => {
+        const card = document.createElement('div');
+        card.className = 'mcp-tool-card';
+
+        const head = document.createElement('div');
+        head.className = 'mcp-tool-head';
+        const info = document.createElement('div');
+        const name = document.createElement('div');
+        name.className = 'mcp-tool-name';
+        name.textContent = tool.name;
+        const desc = document.createElement('div');
+        desc.className = 'mcp-tool-desc';
+        desc.textContent = tool.summary;
+        info.append(name, desc);
+
+        const toggle = document.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.className = 'matte-switch';
+        toggle.checked = tool.enabled !== false;
+        toggle.setAttribute('aria-label', `Enable ${tool.name} MCP tool`);
+        toggle.addEventListener('click', (e) => e.stopPropagation());
+        toggle.addEventListener('change', async () => {
+          await saveConfigPatch(
+            { mcp: { enabledTools: { [tool.name]: toggle.checked } } },
+            `MCP tool "${tool.name}" ${toggle.checked ? 'enabled' : 'disabled'}`
+          );
+        });
+
+        head.append(info, toggle);
+        const schemaBox = document.createElement('div');
+        schemaBox.className = 'mcp-tool-schema hidden';
+        schemaBox.textContent = `Input schema: ${tool.inputSchema}`;
+        head.addEventListener('click', () => schemaBox.classList.toggle('hidden'));
+
+        card.append(head, schemaBox);
+        el.mcpToolsList.appendChild(card);
+      });
+    }
+  } catch {}
+}
+
+function refreshAllSettingsPanels() {
+  loadAnalytics();
+  loadStorageManager();
+  loadSettingsConfig();
+  loadMcpCenter();
+}
+
+const updaterUiState = {
+  mode: 'idle', // 'idle' | 'available' | 'downloading' | 'downloaded'
+  baseVersion: '',
+  nextVersion: ''
+};
+
+function applyUpdaterStatus(payload) {
+  const badge = el.desktopVersionBadge;
+  if (!badge || !payload) return;
+
+  if (payload.state === 'available') {
+    updaterUiState.mode = 'available';
+    updaterUiState.nextVersion = payload.version || '';
+    badge.classList.remove('is-downloading', 'is-update-ready');
+    badge.classList.add('is-update-available');
+    badge.disabled = false;
+    badge.textContent = `Update v${updaterUiState.nextVersion || 'New'}`;
+    badge.title = `Click to download CopyIt v${updaterUiState.nextVersion}`;
+    toast(`Update v${updaterUiState.nextVersion} available — click top-left badge to install.`);
+  } else if (payload.state === 'downloading') {
+    updaterUiState.mode = 'downloading';
+    const pct = Math.max(0, Math.min(100, Number(payload.percent) || 0));
+    badge.classList.remove('is-update-available', 'is-update-ready');
+    badge.classList.add('is-downloading');
+    badge.disabled = true;
+    badge.textContent = `Downloading ${pct}%`;
+    badge.title = `Downloading update: ${pct}%`;
+  } else if (payload.state === 'downloaded') {
+    updaterUiState.mode = 'downloaded';
+    updaterUiState.nextVersion = payload.version || updaterUiState.nextVersion;
+    badge.classList.remove('is-update-available', 'is-downloading');
+    badge.classList.add('is-update-ready');
+    badge.disabled = false;
+    badge.textContent = `Restarting v${updaterUiState.nextVersion}...`;
+    badge.title = 'Click to restart and install update';
+    toast(`Update v${updaterUiState.nextVersion} ready — restarting to install...`);
+    setTimeout(() => {
+      window.copyitDesktop?.quitAndInstall?.();
+    }, 800);
+  } else if (payload.state === 'not-available') {
+    if (updaterUiState.mode !== 'idle') {
+      updaterUiState.mode = 'idle';
+      badge.classList.remove('is-update-available', 'is-downloading', 'is-update-ready');
+      badge.disabled = false;
+      if (updaterUiState.baseVersion) badge.textContent = `v${updaterUiState.baseVersion}`;
+    }
+  } else if (payload.state === 'error') {
+    badge.classList.remove('is-downloading');
+    badge.disabled = false;
+    if (updaterUiState.mode === 'downloading') {
+      updaterUiState.mode = 'available';
+      badge.classList.add('is-update-available');
+      badge.textContent = `Update v${updaterUiState.nextVersion || 'Retry'}`;
+    }
+    if (payload.manual && payload.message) {
+      toast(`Update check failed: ${payload.message}`, true);
+    }
+  }
+}
+
+function initDesktopShell() {
+  const desktop = window.copyitDesktop;
+  if (!desktop || !desktop.isDesktop) return;
+
+  document.body.classList.add('is-desktop');
+  el.desktopTitlebar?.classList.remove('hidden');
+
+  desktop.getVersion?.().then((v) => {
+    if (v) {
+      updaterUiState.baseVersion = v;
+      if (el.desktopVersionBadge && updaterUiState.mode === 'idle') {
+        el.desktopVersionBadge.textContent = `v${v}`;
+      }
+    }
+  }).catch(() => {});
+
+  desktop.onUpdateStatus?.(applyUpdaterStatus);
+
+  el.desktopVersionBadge?.addEventListener('click', () => {
+    if (updaterUiState.mode === 'available') {
+      applyUpdaterStatus({ state: 'downloading', percent: 0 });
+      desktop.downloadUpdate?.();
+    } else if (updaterUiState.mode === 'downloaded') {
+      desktop.quitAndInstall?.();
+    } else if (updaterUiState.mode === 'idle') {
+      toast('Checking GitHub Releases for updates...');
+      desktop.checkForUpdates?.();
+    }
+  });
+
+  el.btnWinMin?.addEventListener('click', () => desktop.minimize?.());
+  el.btnWinMax?.addEventListener('click', () => desktop.maximizeToggle?.());
+  el.btnWinClose?.addEventListener('click', () => desktop.close?.());
+
+  if (el.btnObChangeFolder) {
+    el.btnObChangeFolder.addEventListener('click', async () => {
+      const res = await desktop.pickFolder?.();
+      if (res && !res.canceled && res.dataDir) {
+        if (el.obDataDir) el.obDataDir.textContent = res.dataDir;
+        if (el.cfgWorkspaceDirText) el.cfgWorkspaceDirText.textContent = res.dataDir;
+        toast(`Save folder updated to ${res.dataDir}`);
+        loadHistory();
+      }
+    });
+  }
+}
+
+
 function init() {
   initTheme();
   el.btnThemeToggle?.addEventListener('click', () => {
@@ -1766,6 +2433,11 @@ function init() {
     } else {
       toast('Select or capture a clone to open Skill Studio', true);
     }
+  });
+  el.railSettings?.addEventListener('click', () => switchView('settings'));
+  el.btnOpenMcpDrawer?.addEventListener('click', () => {
+    switchView('settings');
+    activateSettingsTab('mcp');
   });
 
   el.btnBrandHome.addEventListener('click', () => switchView('capture'));
@@ -1928,224 +2600,6 @@ function init() {
     if (e.target === el.logsModal) closeLogsModal();
   });
 
-async function copyMcpConfig() {
-  try {
-    const res = await fetch('/api/system/status');
-    const info = res.ok ? await res.json() : {};
-    const mcpServerPath = info.mcpServerPath || 'mcp-server.js';
-    const dataDir = info.dataDir || '';
-    const serverEntry = {
-      command: 'node',
-      args: [mcpServerPath]
-    };
-    if (dataDir) {
-      serverEntry.env = { COPYIT_DATA_DIR: dataDir };
-    }
-    const configPayload = JSON.stringify({ mcpServers: { copyit: serverEntry } }, null, 2);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(configPayload);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = configPayload;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-    }
-    toast(`Copied CopyIt MCP config (${mcpServerPath}) to clipboard!`);
-  } catch (err) {
-    toast(err?.message || 'Failed to copy MCP config', true);
-  }
-}
-
-let onboardingStep = 1;
-
-async function refreshSystemStatusForOnboarding() {
-  try {
-    const res = await fetch('/api/system/status');
-    if (!res.ok) throw new Error('Status unavailable');
-    const info = await res.json();
-    if (el.desktopVersionBadge && info.appVersion && updaterUiState.mode === 'idle') {
-      el.desktopVersionBadge.textContent = `v${info.appVersion}`;
-    }
-    if (el.obDataDir && info.dataDir) {
-      el.obDataDir.textContent = info.dataDir;
-    }
-    if (el.sidebarBrowserDot && el.sidebarBrowserName) {
-      el.sidebarBrowserDot.classList.toggle('is-ok', Boolean(info.browserFound));
-      el.sidebarBrowserDot.classList.toggle('is-warn', !info.browserFound);
-      el.sidebarBrowserName.textContent = info.browserFound
-        ? `${info.browserName} (${info.browserChannel || 'local'})`
-        : 'No Chromium found';
-    }
-    if (el.obBrowserBadge && el.obBrowserName && el.obBrowserDetail) {
-      if (info.browserFound) {
-        el.obBrowserBadge.textContent = 'Verified';
-        el.obBrowserBadge.className = 'ob-status-badge is-ok';
-        el.obBrowserName.textContent = `${info.browserName} Ready`;
-        el.obBrowserDetail.textContent = `Detected local ${info.browserName} (${info.browserChannel || 'local'}) — zero downloads needed.`;
-      } else {
-        el.obBrowserBadge.textContent = 'Not Found';
-        el.obBrowserBadge.className = 'ob-status-badge is-warn';
-        el.obBrowserName.textContent = 'No Chromium Browser Detected';
-        el.obBrowserDetail.textContent = 'Install Google Chrome or Microsoft Edge to run captures.';
-      }
-    }
-  } catch {}
-}
-
-function setOnboardingStep(step) {
-  onboardingStep = Math.max(1, Math.min(3, Number(step) || 1));
-  el.obStep1?.classList.toggle('hidden', onboardingStep !== 1);
-  el.obStep2?.classList.toggle('hidden', onboardingStep !== 2);
-  el.obStep3?.classList.toggle('hidden', onboardingStep !== 3);
-  el.btnObPrev?.classList.toggle('hidden', onboardingStep === 1);
-  el.btnObNext?.classList.toggle('hidden', onboardingStep === 3);
-  el.btnObLaunch?.classList.toggle('hidden', onboardingStep !== 3);
-
-  el.obStepDots.forEach((dot) => {
-    const n = Number(dot.dataset.obDot);
-    dot.classList.toggle('is-active', n === onboardingStep);
-    dot.classList.toggle('is-done', n < onboardingStep);
-  });
-
-  if (onboardingStep === 2 || onboardingStep === 3) {
-    refreshSystemStatusForOnboarding();
-  }
-}
-
-function openOnboarding() {
-  if (!el.onboardingModal) return;
-  setOnboardingStep(1);
-  el.onboardingModal.classList.remove('hidden');
-  el.onboardingModal.setAttribute('aria-hidden', 'false');
-}
-
-function closeOnboarding(markDone = true) {
-  if (!el.onboardingModal) return;
-  el.onboardingModal.classList.add('hidden');
-  el.onboardingModal.setAttribute('aria-hidden', 'true');
-  if (markDone) {
-    try {
-      localStorage.setItem('copyit_onboarded_v1', '1');
-    } catch {}
-  }
-}
-
-const updaterUiState = {
-  mode: 'idle', // 'idle' | 'available' | 'downloading' | 'downloaded'
-  baseVersion: '',
-  nextVersion: ''
-};
-
-function applyUpdaterStatus(payload) {
-  const badge = el.desktopVersionBadge;
-  if (!badge || !payload) return;
-
-  if (payload.state === 'available') {
-    updaterUiState.mode = 'available';
-    updaterUiState.nextVersion = payload.version || '';
-    badge.classList.remove('is-downloading', 'is-update-ready');
-    badge.classList.add('is-update-available');
-    badge.disabled = false;
-    badge.textContent = `Update v${updaterUiState.nextVersion || 'New'}`;
-    badge.title = `Click to download CopyIt v${updaterUiState.nextVersion}`;
-    toast(`Update v${updaterUiState.nextVersion} available — click top-left badge to install.`);
-  } else if (payload.state === 'downloading') {
-    updaterUiState.mode = 'downloading';
-    const pct = Math.max(0, Math.min(100, Number(payload.percent) || 0));
-    badge.classList.remove('is-update-available', 'is-update-ready');
-    badge.classList.add('is-downloading');
-    badge.disabled = true;
-    badge.textContent = `Downloading ${pct}%`;
-    badge.title = `Downloading update: ${pct}%`;
-  } else if (payload.state === 'downloaded') {
-    updaterUiState.mode = 'downloaded';
-    updaterUiState.nextVersion = payload.version || updaterUiState.nextVersion;
-    badge.classList.remove('is-update-available', 'is-downloading');
-    badge.classList.add('is-update-ready');
-    badge.disabled = false;
-    badge.textContent = `Restarting v${updaterUiState.nextVersion}...`;
-    badge.title = 'Click to restart and install update';
-    toast(`Update v${updaterUiState.nextVersion} ready — restarting to install...`);
-    setTimeout(() => {
-      window.copyitDesktop?.quitAndInstall?.();
-    }, 800);
-  } else if (payload.state === 'not-available') {
-    if (updaterUiState.mode !== 'idle') {
-      updaterUiState.mode = 'idle';
-      badge.classList.remove('is-update-available', 'is-downloading', 'is-update-ready');
-      badge.disabled = false;
-      if (updaterUiState.baseVersion) badge.textContent = `v${updaterUiState.baseVersion}`;
-    }
-  } else if (payload.state === 'error') {
-    badge.classList.remove('is-downloading');
-    badge.disabled = false;
-    if (updaterUiState.mode === 'downloading') {
-      updaterUiState.mode = 'available';
-      badge.classList.add('is-update-available');
-      badge.textContent = `Update v${updaterUiState.nextVersion || 'Retry'}`;
-    }
-    if (payload.manual && payload.message) {
-      toast(`Update check failed: ${payload.message}`, true);
-    }
-  }
-}
-
-function initDesktopShell() {
-  const desktop = window.copyitDesktop;
-  if (!desktop || !desktop.isDesktop) return;
-
-  document.body.classList.add('is-desktop');
-  el.desktopTitlebar?.classList.remove('hidden');
-
-  desktop.getVersion?.().then((v) => {
-    if (v) {
-      updaterUiState.baseVersion = v;
-      if (el.desktopVersionBadge && updaterUiState.mode === 'idle') {
-        el.desktopVersionBadge.textContent = `v${v}`;
-      }
-    }
-  }).catch(() => {});
-
-  desktop.onUpdateStatus?.(applyUpdaterStatus);
-
-  el.desktopVersionBadge?.addEventListener('click', () => {
-    if (updaterUiState.mode === 'available') {
-      applyUpdaterStatus({ state: 'downloading', percent: 0 });
-      desktop.downloadUpdate?.();
-    } else if (updaterUiState.mode === 'downloaded') {
-      desktop.quitAndInstall?.();
-    } else if (updaterUiState.mode === 'idle') {
-      toast('Checking GitHub Releases for updates...');
-      desktop.checkForUpdates?.();
-    }
-  });
-
-  el.btnWinMin?.addEventListener('click', () => desktop.minimize?.());
-  el.btnWinMax?.addEventListener('click', () => desktop.maximizeToggle?.());
-  el.btnWinClose?.addEventListener('click', () => desktop.close?.());
-
-  if (el.btnObChangeFolder) {
-    el.btnObChangeFolder.addEventListener('click', async () => {
-      const res = await desktop.pickFolder?.();
-      if (res && !res.canceled && res.dataDir) {
-        if (el.obDataDir) el.obDataDir.textContent = res.dataDir;
-        toast(`Save folder updated to ${res.dataDir}`);
-        loadHistory();
-      }
-    });
-  }
-
-  try {
-    if (!localStorage.getItem('copyit_onboarded_v1')) {
-      openOnboarding();
-    }
-  } catch {}
-}
-
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) {
       e.preventDefault();
@@ -2199,6 +2653,199 @@ function initDesktopShell() {
   el.btnObLaunch?.addEventListener('click', () => closeOnboarding(true));
   el.onboardingModal?.addEventListener('click', (e) => {
     if (e.target === el.onboardingModal) closeOnboarding(false);
+  });
+
+  el.obQuotaPills?.forEach((pill) => {
+    pill.addEventListener('click', async () => {
+      const quotaLabel = pill.dataset.obQuota;
+      syncOnboardingQuotaUI(quotaLabel);
+      await saveConfigPatch({ storageQuotaLabel: quotaLabel }, `Storage quota set to ${quotaLabel}`);
+      loadHistory();
+    });
+  });
+
+  el.obMcpButtons?.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const clientKey = btn.dataset.obMcpCopy;
+      try {
+        const r = await fetch('/api/mcp/status');
+        const info = r.ok ? await r.json() : {};
+        const client = info.clients?.[clientKey];
+        if (!client) return copyMcpConfig();
+        await copyText(client.json, `Copied ${client.label} MCP config!`);
+      } catch {
+        copyMcpConfig();
+      }
+    });
+  });
+
+  // Settings Tab Switching & Smooth Accordion Toggles
+  el.settingsTabs?.forEach((tab) => {
+    tab.addEventListener('click', () => activateSettingsTab(tab.dataset.settingsTab));
+  });
+
+  document.querySelectorAll('.accordion-header').forEach((hdr) => {
+    const toggleAcc = () => {
+      const card = hdr.closest('.accordion-card');
+      if (!card) return;
+      const open = card.classList.toggle('is-open');
+      hdr.setAttribute('aria-expanded', String(open));
+    };
+    hdr.addEventListener('click', toggleAcc);
+    hdr.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleAcc();
+      }
+    });
+  });
+
+  el.btnRefreshAnalytics?.addEventListener('click', () => {
+    loadAnalytics();
+    loadStorageManager();
+    toast('Analytics & storage metrics refreshed');
+  });
+
+  el.smQuotaPills?.forEach((pill) => {
+    pill.addEventListener('click', async () => {
+      const quotaLabel = pill.dataset.quota;
+      await saveConfigPatch({ storageQuotaLabel: quotaLabel }, `Storage quota updated to ${quotaLabel}`);
+      await Promise.all([loadStorageManager(), loadHistory()]);
+    });
+  });
+
+  el.optAutoCleanup?.addEventListener('change', async () => {
+    await saveConfigPatch(
+      { autoCleanupEnabled: el.optAutoCleanup.checked },
+      `Auto-cleanup ${el.optAutoCleanup.checked ? 'enabled' : 'disabled'}`
+    );
+  });
+
+  el.optCleanupThreshold?.addEventListener('input', () => {
+    if (el.smThresholdLabel) el.smThresholdLabel.textContent = `${el.optCleanupThreshold.value}%`;
+  });
+  el.optCleanupThreshold?.addEventListener('change', async () => {
+    await saveConfigPatch({ autoCleanupThresholdPct: Number(el.optCleanupThreshold.value) || 90 });
+  });
+
+  // Core Settings persistence
+  el.cfgAutoOpenFolder?.addEventListener('change', () =>
+    saveConfigPatch({ outputs: { autoOpenFolder: el.cfgAutoOpenFolder.checked } }, 'Output setting saved')
+  );
+  el.cfgOptimizeAssets?.addEventListener('change', () =>
+    saveConfigPatch({ outputs: { optimizeAssets: el.cfgOptimizeAssets.checked } }, 'Output setting saved')
+  );
+  el.cfgDefaultPreset?.addEventListener('change', () => {
+    saveConfigPatch({ outputs: { defaultPreset: el.cfgDefaultPreset.value } }, 'Default preset saved');
+    selectPreset(el.cfgDefaultPreset.value, true);
+  });
+  el.cfgViewportSize?.addEventListener('change', () => {
+    const [w, h] = String(el.cfgViewportSize.value || '1440x900').split('x').map(Number);
+    saveConfigPatch({ captureEngine: { viewportWidth: w || 1440, viewportHeight: h || 900 } }, 'Viewport saved');
+  });
+  el.cfgShadowDom?.addEventListener('change', () =>
+    saveConfigPatch({ captureEngine: { shadowDomDeepCapture: el.cfgShadowDom.checked } }, 'Shadow DOM setting saved')
+  );
+  el.cfgHeadfulDebug?.addEventListener('change', () =>
+    saveConfigPatch({ captureEngine: { headfulDebug: el.cfgHeadfulDebug.checked } }, 'Browser debug default saved')
+  );
+  el.cfgIdleTimeout?.addEventListener('input', () => {
+    if (el.cfgIdleTimeoutVal) el.cfgIdleTimeoutVal.textContent = `${el.cfgIdleTimeout.value}ms`;
+  });
+  el.cfgIdleTimeout?.addEventListener('change', () =>
+    saveConfigPatch(
+      { captureEngine: { networkIdleTimeoutMs: Number(el.cfgIdleTimeout.value) || 1400 } },
+      'Idle timeout saved'
+    )
+  );
+  el.cfgAutoUpdate?.addEventListener('change', () =>
+    saveConfigPatch({ updates: { autoCheckOnLaunch: el.cfgAutoUpdate.checked } }, 'Update setting saved')
+  );
+  el.cfgReleaseChannel?.addEventListener('change', () =>
+    saveConfigPatch({ updates: { releaseChannel: el.cfgReleaseChannel.value } }, 'Release channel saved')
+  );
+  el.btnCfgChangeFolder?.addEventListener('click', async () => {
+    if (window.copyitDesktop?.pickFolder) {
+      const res = await window.copyitDesktop.pickFolder();
+      if (res && !res.canceled && res.dataDir) {
+        if (el.cfgWorkspaceDirText) el.cfgWorkspaceDirText.textContent = res.dataDir;
+        toast(`Workspace moved to ${res.dataDir}`);
+        loadHistory();
+        loadStorageManager();
+      }
+    } else {
+      toast('Folder picker requires the CopyIt Desktop app', true);
+    }
+  });
+  el.btnCfgCheckUpdates?.addEventListener('click', () => {
+    if (window.copyitDesktop?.checkForUpdates) {
+      toast('Checking for updates...');
+      window.copyitDesktop.checkForUpdates();
+    } else {
+      toast('Updates are managed in the CopyIt Desktop app', true);
+    }
+  });
+  el.btnCfgResetOnboarding?.addEventListener('click', async () => {
+    await fetch('/api/onboarding/reset', { method: 'POST' }).catch(() => {});
+    openOnboarding();
+  });
+
+  // MCP Control Center
+  el.mcpClientTabs?.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      state.selectedMcpClient = tab.dataset.mcpClient || 'claude';
+      el.mcpClientTabs.forEach((t) => t.classList.toggle('is-active', t === tab));
+      renderMcpClientPreview();
+    });
+  });
+
+  el.btnMcpCopyJson?.addEventListener('click', () => {
+    const client = state.mcpData?.clients?.[state.selectedMcpClient];
+    if (client) {
+      copyText(client.json, `Copied ${client.label} MCP JSON!`);
+    }
+  });
+
+  el.btnMcpAutoInject?.addEventListener('click', async () => {
+    const clientKey = state.selectedMcpClient || 'claude';
+    try {
+      const r = await fetch('/api/mcp/inject', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client: clientKey })
+      });
+      const out = await r.json();
+      if (!r.ok) throw new Error(out.error || 'Inject failed');
+      toast(`Injected CopyIt into ${out.configPath}`);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  el.btnMcpTestHandshake?.addEventListener('click', async () => {
+    if (!el.btnMcpTestHandshake) return;
+    el.btnMcpTestHandshake.disabled = true;
+    el.btnMcpTestHandshake.textContent = 'Pinging stdio...';
+    if (el.mcpLatencyBadge) {
+      el.mcpLatencyBadge.textContent = 'Testing...';
+      el.mcpLatencyBadge.classList.remove('is-ok');
+    }
+    try {
+      const r = await fetch('/api/mcp/test', { method: 'POST' });
+      const res = await r.json();
+      if (!r.ok || !res.ok) throw new Error(res.error || 'Handshake failed');
+      if (el.mcpLatencyBadge) {
+        el.mcpLatencyBadge.textContent = `${res.latencyMs} ms · ${res.toolsCount} tools`;
+        el.mcpLatencyBadge.classList.add('is-ok');
+      }
+      toast(`MCP Handshake verified in ${res.latencyMs} ms`);
+    } catch (err) {
+      if (el.mcpLatencyBadge) el.mcpLatencyBadge.textContent = 'Failed';
+      toast(`MCP handshake error: ${err.message}`, true);
+    } finally {
+      el.btnMcpTestHandshake.disabled = false;
+      el.btnMcpTestHandshake.textContent = 'Test MCP Handshake';
+    }
   });
 
   initDesktopShell();

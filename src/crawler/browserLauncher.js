@@ -23,6 +23,11 @@ function getBrowserCandidatePaths() {
         path.join(programFilesX86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
         path.join(programFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
         localAppData ? path.join(localAppData, 'Microsoft', 'Edge', 'Application', 'msedge.exe') : ''
+      ].filter(Boolean),
+      brave: [
+        path.join(programFiles, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+        path.join(programFilesX86, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+        localAppData ? path.join(localAppData, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') : ''
       ].filter(Boolean)
     };
   }
@@ -30,63 +35,79 @@ function getBrowserCandidatePaths() {
   if (process.platform === 'darwin') {
     return {
       chrome: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
-      msedge: ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+      msedge: ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],
+      brave: ['/Applications/Brave Browser.app/Contents/MacOS/Brave Browser']
     };
   }
 
   return {
     chrome: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'],
-    msedge: ['/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable']
+    msedge: ['/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable'],
+    brave: ['/usr/bin/brave-browser', '/usr/bin/brave']
   };
 }
 
 /**
- * Detects a local Chromium-based browser on the user's PC with zero Playwright download:
- * 1. Google Chrome (channel: 'chrome')
- * 2. Microsoft Edge (channel: 'msedge')
- * 3. Local Playwright Chromium (developer fallback)
+ * Returns all locally installed Chromium-based browsers found on the user's machine.
  */
-export function detectAvailableBrowser() {
+export function detectAllAvailableBrowsers() {
   const candidates = getBrowserCandidatePaths();
+  const found = [];
 
-  for (const exe of candidates.chrome) {
+  for (const exe of candidates.chrome || []) {
     if (exe && fsSync.existsSync(exe)) {
-      return {
-        found: true,
-        name: 'Google Chrome',
-        channel: 'chrome',
-        executablePath: exe
-      };
+      found.push({ found: true, name: 'Google Chrome', channel: 'chrome', executablePath: exe });
+      break;
     }
   }
 
-  for (const exe of candidates.msedge) {
+  for (const exe of candidates.msedge || []) {
     if (exe && fsSync.existsSync(exe)) {
-      return {
-        found: true,
-        name: 'Microsoft Edge',
-        channel: 'msedge',
-        executablePath: exe
-      };
+      found.push({ found: true, name: 'Microsoft Edge', channel: 'msedge', executablePath: exe });
+      break;
+    }
+  }
+
+  for (const exe of candidates.brave || []) {
+    if (exe && fsSync.existsSync(exe)) {
+      found.push({ found: true, name: 'Brave Browser', channel: 'brave', executablePath: exe });
+      break;
     }
   }
 
   try {
     const pwExe = chromium.executablePath();
     if (pwExe && fsSync.existsSync(pwExe)) {
-      return {
-        found: true,
-        name: 'Playwright Chromium',
-        channel: null,
-        executablePath: pwExe
-      };
+      found.push({ found: true, name: 'Playwright Chromium', channel: null, executablePath: pwExe });
     }
   } catch {}
+
+  return found;
+}
+
+/**
+ * Detects a local Chromium-based browser on the user's PC with zero Playwright download:
+ * 1. Google Chrome (channel: 'chrome')
+ * 2. Microsoft Edge (channel: 'msedge')
+ * 3. Brave Browser (executablePath)
+ * 4. Local Playwright Chromium (developer fallback)
+ */
+export function detectAvailableBrowser() {
+  const all = detectAllAvailableBrowsers();
+  if (all.length > 0) {
+    // channel 'brave' is launched via executablePath rather than Playwright named channel
+    const primary = all[0];
+    return {
+      ...primary,
+      launchChannel: primary.channel === 'brave' ? null : primary.channel
+    };
+  }
 
   return {
     found: false,
     name: null,
     channel: null,
+    launchChannel: null,
     executablePath: null
   };
 }
@@ -142,7 +163,12 @@ export function focusPlaywrightWindowOnWindows() {
  * When `persistentProfileDir` is provided, uses a persistent browser profile so
  * dashboard logins, cookies, and localStorage survive across captures.
  */
-export async function launchCaptureBrowser({ headful = false, persistentProfileDir = null } = {}) {
+export async function launchCaptureBrowser({
+  headful = false,
+  persistentProfileDir = null,
+  viewportWidth = 1440,
+  viewportHeight = 900
+} = {}) {
   const isWindows = process.platform === 'win32';
 
   const args = [
@@ -178,7 +204,10 @@ export async function launchCaptureBrowser({ headful = false, persistentProfileD
     // Use the real maximized OS window size & native DPI so padding and breakpoints match desktop Chrome 1:1
     contextOptions.viewport = null;
   } else {
-    contextOptions.viewport = { width: 1440, height: 900 };
+    contextOptions.viewport = {
+      width: Math.max(360, Number(viewportWidth) || 1440),
+      height: Math.max(480, Number(viewportHeight) || 900)
+    };
     contextOptions.deviceScaleFactor = 1;
   }
 
@@ -188,15 +217,15 @@ export async function launchCaptureBrowser({ headful = false, persistentProfileD
 
   const detected = detectAvailableBrowser();
   if (!detected.found) {
-    throw new Error('No Chromium browser found on this PC. Please install Google Chrome or Microsoft Edge.');
+    throw new Error('No Chromium browser found on this PC. Please install Google Chrome, Microsoft Edge, or Brave.');
   }
 
   const launchConfig = {
     headless: !headful,
     args
   };
-  if (detected.channel) {
-    launchConfig.channel = detected.channel;
+  if (detected.launchChannel) {
+    launchConfig.channel = detected.launchChannel;
   } else if (detected.executablePath) {
     launchConfig.executablePath = detected.executablePath;
   }
