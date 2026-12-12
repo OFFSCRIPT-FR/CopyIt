@@ -167,20 +167,27 @@ function getMcpClientTargets(mcpServerPath) {
 }
 
 app.get('/api/system/status', (_req, res) => {
-  const browser = detectAvailableBrowser();
+  const config = configStore.readConfigSync();
+  const browser = detectAvailableBrowser({
+    name: config.captureEngine?.preferredBrowserName,
+    channel: config.captureEngine?.preferredBrowserChannel,
+    executablePath: config.captureEngine?.preferredBrowserPath
+  });
   const detectedBrowsers = detectAllAvailableBrowsers();
   const mcpServerPath = resolveMcpServerPath();
-  const config = configStore.readConfigSync();
   return res.json({
     browserFound: browser.found,
     browserName: browser.name,
     browserChannel: browser.channel,
+    browserExecutablePath: browser.executablePath,
+    preferredBrowserName: config.captureEngine?.preferredBrowserName || browser.name || '',
     detectedBrowsers,
     dataDir: resolvedDataDir,
     userDataDir: resolvedUserDataDir,
     appVersion,
     mcpServerPath,
     onboardingCompleted: Boolean(config.onboardingCompleted),
+    onboardingSchemaVersion: Number(config.onboardingSchemaVersion || config.onboardingVersion || 2),
     onboardingVersion: Number(config.onboardingVersion || 2),
     config
   });
@@ -193,22 +200,23 @@ app.get('/api/config', (_req, res) => {
   });
 });
 
-app.put('/api/config', async (req, res) => {
+app.put('/api/config', (req, res) => {
   try {
     const patch = req.body && typeof req.body === 'object' ? req.body : {};
-    const saved = await configStore.saveConfig(patch);
+    const saved = configStore.saveConfigSync(patch);
     return res.json({ ok: true, config: saved });
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
 });
 
-app.post('/api/onboarding/complete', async (req, res) => {
+app.post('/api/onboarding/complete', (req, res) => {
   try {
     const patch = req.body && typeof req.body === 'object' ? req.body : {};
-    const saved = await configStore.saveConfig({
+    const saved = configStore.saveConfigSync({
       ...patch,
       onboardingCompleted: true,
+      onboardingSchemaVersion: 2,
       onboardingVersion: 2
     });
     return res.json({ ok: true, config: saved });
@@ -217,10 +225,11 @@ app.post('/api/onboarding/complete', async (req, res) => {
   }
 });
 
-app.post('/api/onboarding/reset', async (_req, res) => {
+app.post('/api/onboarding/reset', (_req, res) => {
   try {
-    const saved = await configStore.saveConfig({
+    const saved = configStore.saveConfigSync({
       onboardingCompleted: false,
+      onboardingSchemaVersion: 2,
       onboardingVersion: 2
     });
     return res.json({ ok: true, config: saved });
@@ -263,6 +272,16 @@ app.get('/api/mcp/status', (_req, res) => {
   const mcpServerPath = resolveMcpServerPath();
   const config = configStore.readConfigSync();
   const enabledMap = config.mcp?.enabledTools || {};
+  const universalEntry = {
+    command: 'node',
+    args: [mcpServerPath],
+    env: {
+      COPYIT_DATA_DIR: resolvedDataDir,
+      COPYIT_USER_DATA_DIR: resolvedUserDataDir
+    }
+  };
+  const universalConfig = { mcpServers: { copyit: universalEntry } };
+  const universalJson = JSON.stringify(universalConfig, null, 2);
   return res.json({
     transport: 'stdio',
     status: fs.existsSync(mcpServerPath) ? 'ready' : 'missing',
@@ -272,6 +291,8 @@ app.get('/api/mcp/status', (_req, res) => {
     uptimeSeconds: Math.round(process.uptime()),
     dataDir: resolvedDataDir,
     userDataDir: resolvedUserDataDir,
+    universalConfig,
+    universalJson,
     clients: getMcpClientTargets(mcpServerPath),
     tools: MCP_TOOLS_CATALOG.map((t) => ({
       ...t,

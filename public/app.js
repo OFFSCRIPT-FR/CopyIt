@@ -90,8 +90,9 @@ const state = {
   logs: [],
   history: [],
   appConfig: null,
+  systemInfo: null,
   mcpData: null,
-  selectedMcpClient: 'claude'
+  storageSummary: { totalBytes: 0, quotaBytes: 10 * 1024 * 1024 * 1024, quotaLabel: '10 GB' }
 };
 
 const el = {
@@ -123,8 +124,11 @@ const el = {
   sidebarList: document.getElementById('sidebar-list'),
   sidebarEmpty: document.getElementById('sidebar-empty'),
   sidebarEmptyText: document.getElementById('sidebar-empty-text'),
+  sidebarFooter: document.getElementById('sidebar-footer'),
+  btnSidebarDrawerToggle: document.getElementById('btn-sidebar-drawer-toggle'),
+  sidebarSummaryLine: document.getElementById('sidebar-summary-line'),
+  sidebarBrowserPills: document.getElementById('sidebar-browser-pills'),
   sidebarBrowserDot: document.getElementById('sidebar-browser-dot'),
-  sidebarBrowserName: document.getElementById('sidebar-browser-name'),
   sidebarStorageLabel: document.getElementById('sidebar-storage-label'),
   sidebarStorageFill: document.getElementById('sidebar-storage-fill'),
   sidebarTempLabel: document.getElementById('sidebar-temp-label'),
@@ -253,17 +257,16 @@ const el = {
   btnReplayOnboarding: document.getElementById('btn-replay-onboarding'),
   onboardingModal: document.getElementById('onboarding-modal'),
   obStepDots: document.querySelectorAll('[data-ob-dot]'),
+  obStepNum: document.getElementById('ob-step-num'),
   obStep1: document.getElementById('ob-step-1'),
   obStep2: document.getElementById('ob-step-2'),
   obStep3: document.getElementById('ob-step-3'),
-  obBrowserBadge: document.getElementById('ob-browser-badge'),
-  obBrowserName: document.getElementById('ob-browser-name'),
-  obBrowserDetail: document.getElementById('ob-browser-detail'),
   obBrowsersList: document.getElementById('ob-browsers-list'),
   obDataDir: document.getElementById('ob-data-dir'),
   btnObChangeFolder: document.getElementById('btn-ob-change-folder'),
   obQuotaPills: document.querySelectorAll('[data-ob-quota]'),
-  obMcpButtons: document.querySelectorAll('[data-ob-mcp-copy]'),
+  obMcpJsonPreview: document.getElementById('ob-mcp-json-preview'),
+  btnObCopyMcp: document.getElementById('btn-ob-copy-mcp'),
   btnObSkip: document.getElementById('btn-ob-skip'),
   btnObPrev: document.getElementById('btn-ob-prev'),
   btnObNext: document.getElementById('btn-ob-next'),
@@ -298,32 +301,25 @@ const el = {
   smThresholdLabel: document.getElementById('sm-threshold-label'),
   storageClonesList: document.getElementById('storage-clones-list'),
 
-  cfgAutoOpenFolder: document.getElementById('cfg-auto-open-folder'),
-  cfgOptimizeAssets: document.getElementById('cfg-optimize-assets'),
-  cfgDefaultPreset: document.getElementById('cfg-default-preset'),
+  cfgBrowserSelect: document.getElementById('cfg-browser-select'),
   cfgViewportSize: document.getElementById('cfg-viewport-size'),
   cfgShadowDom: document.getElementById('cfg-shadow-dom'),
-  cfgHeadfulDebug: document.getElementById('cfg-headful-debug'),
-  cfgIdleTimeout: document.getElementById('cfg-idle-timeout'),
-  cfgIdleTimeoutVal: document.getElementById('cfg-idle-timeout-val'),
-  cfgAutoUpdate: document.getElementById('cfg-auto-update'),
-  cfgReleaseChannel: document.getElementById('cfg-release-channel'),
   cfgWorkspaceDirText: document.getElementById('cfg-workspace-dir-text'),
   btnCfgChangeFolder: document.getElementById('btn-cfg-change-folder'),
+  cfgQuotaPills: document.querySelectorAll('#cfg-quota-pills [data-cfg-quota]'),
+  btnCfgOpenStorage: document.getElementById('btn-cfg-open-storage'),
+  cfgVersionBadge: document.getElementById('cfg-version-badge'),
   btnCfgCheckUpdates: document.getElementById('btn-cfg-check-updates'),
+  cfgAutoUpdate: document.getElementById('cfg-auto-update'),
   btnCfgResetOnboarding: document.getElementById('btn-cfg-reset-onboarding'),
 
-  mcpTransportBadge: document.getElementById('mcp-transport-badge'),
   mcpPidBadge: document.getElementById('mcp-pid-badge'),
   mcpScriptPath: document.getElementById('mcp-script-path'),
   mcpLatencyBadge: document.getElementById('mcp-latency-badge'),
   btnMcpTestHandshake: document.getElementById('btn-mcp-test-handshake'),
-  mcpClientTabs: document.querySelectorAll('.mcp-client-tab[data-mcp-client]'),
-  mcpTargetConfigPath: document.getElementById('mcp-target-config-path'),
   mcpJsonPreview: document.getElementById('mcp-json-preview'),
   btnMcpCopyJson: document.getElementById('btn-mcp-copy-json'),
-  btnMcpAutoInject: document.getElementById('btn-mcp-auto-inject'),
-  mcpToolsCount: document.getElementById('mcp-tools-count'),
+  mcpToolsHeading: document.getElementById('mcp-tools-heading'),
   mcpToolsList: document.getElementById('mcp-tools-list'),
 
   toastRegion: document.getElementById('toast-region')
@@ -1647,22 +1643,27 @@ async function loadHistory() {
     const tempBytes = Number(data.tempBytes || 0);
     const quotaBytes = data.quotaBytes !== undefined ? Number(data.quotaBytes) : 10 * 1024 * 1024 * 1024;
     const quotaLabel = data.quotaLabel || '10 GB';
+    state.storageSummary = { totalBytes, quotaBytes, quotaLabel };
     const formatted = formatStorageMB(totalBytes);
-    el.sidebarStorageLabel.textContent =
-      quotaBytes > 0 ? `${formatted} / ${quotaLabel}` : `${formatted} · Unlimited`;
-    el.sidebarTempLabel.textContent = `${formatStorageMB(tempBytes)} temp`;
-    el.btnPurgeTemp.disabled = tempBytes === 0;
+    if (el.sidebarStorageLabel) {
+      el.sidebarStorageLabel.textContent =
+        quotaBytes > 0 ? `${formatted} / ${quotaLabel}` : `${formatted} · Unlimited`;
+    }
+    if (el.sidebarTempLabel) el.sidebarTempLabel.textContent = `${formatStorageMB(tempBytes)} temp`;
+    if (el.btnPurgeTemp) el.btnPurgeTemp.disabled = tempBytes === 0;
     const pct =
       quotaBytes > 0
         ? Math.min(100, Math.max(totalBytes > 0 ? 3 : 0, (totalBytes / quotaBytes) * 100))
         : Math.min(100, totalBytes > 0 ? 12 : 0);
-    el.sidebarStorageFill.style.width = `${pct}%`;
+    if (el.sidebarStorageFill) el.sidebarStorageFill.style.width = `${pct}%`;
+    updateSidebarSummaryBar();
 
     renderHistory();
   } catch {
     state.history = [];
-    el.sidebarStorageLabel.textContent = '0.0 MB';
-    el.sidebarTempLabel.textContent = '0.0 MB temp';
+    if (el.sidebarStorageLabel) el.sidebarStorageLabel.textContent = '0.0 MB';
+    if (el.sidebarTempLabel) el.sidebarTempLabel.textContent = '0.0 MB temp';
+    updateSidebarSummaryBar();
     el.sidebarStorageFill.style.width = '0%';
     renderHistory();
   }
@@ -1810,31 +1811,30 @@ async function postJobAction(endpoint, successMessage) {
 
 async function copyMcpConfig() {
   try {
-    const res = await fetch('/api/system/status');
-    const info = res.ok ? await res.json() : {};
-    const mcpServerPath = info.mcpServerPath || 'mcp-server.js';
-    const dataDir = info.dataDir || '';
-    const serverEntry = {
-      command: 'node',
-      args: [mcpServerPath]
-    };
-    if (dataDir) {
-      serverEntry.env = { COPYIT_DATA_DIR: dataDir };
+    let configPayload = state.mcpData?.universalJson || '';
+    let mcpPathLabel = state.mcpData?.mcpServerPath || 'mcp-server.js';
+    if (!configPayload) {
+      const mcpRes = await fetch('/api/mcp/status').catch(() => null);
+      if (mcpRes?.ok) {
+        const mcpJson = await mcpRes.json();
+        state.mcpData = mcpJson;
+        configPayload = mcpJson.universalJson || '';
+        mcpPathLabel = mcpJson.mcpServerPath || mcpPathLabel;
+      }
     }
-    const configPayload = JSON.stringify({ mcpServers: { copyit: serverEntry } }, null, 2);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(configPayload);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = configPayload;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
+    if (!configPayload) {
+      const res = await fetch('/api/system/status');
+      const info = res.ok ? await res.json() : {};
+      mcpPathLabel = info.mcpServerPath || mcpPathLabel;
+      const serverEntry = {
+        command: 'node',
+        args: [mcpPathLabel],
+        env: { COPYIT_DATA_DIR: info.dataDir || '' }
+      };
+      if (info.userDataDir) serverEntry.env.COPYIT_USER_DATA_DIR = info.userDataDir;
+      configPayload = JSON.stringify({ mcpServers: { copyit: serverEntry } }, null, 2);
     }
-    toast(`Copied CopyIt MCP config (${mcpServerPath}) to clipboard!`);
+    await copyText(configPayload, `Copied universal MCP config (${mcpPathLabel})!`);
   } catch (err) {
     toast(err?.message || 'Failed to copy MCP config', true);
   }
@@ -1843,17 +1843,170 @@ async function copyMcpConfig() {
 let onboardingStep = 1;
 let onboardingAutoOpened = false;
 
+function shortenBrowserName(name) {
+  const s = String(name || '').trim();
+  if (!s) return 'No Chromium';
+  if (/chrome/i.test(s)) return 'Chrome';
+  if (/edge/i.test(s)) return 'Edge';
+  if (/brave/i.test(s)) return 'Brave';
+  if (/chromium/i.test(s)) return 'Chromium';
+  return s.split(' ')[0];
+}
+
+function updateSidebarSummaryBar() {
+  const info = state.systemInfo || {};
+  const found = Boolean(info.browserFound);
+  const activeName = info.preferredBrowserName || info.browserName || 'No Chromium';
+  const shortName = found ? shortenBrowserName(activeName) : 'No Chromium';
+  const { totalBytes, quotaBytes, quotaLabel } = state.storageSummary || {};
+  const usedStr = formatStorageMB(totalBytes || 0);
+  const quotaStr = quotaBytes > 0 ? `${usedStr} / ${quotaLabel || '10 GB'}` : `${usedStr} / Unlimited`;
+
+  if (el.sidebarBrowserDot) {
+    el.sidebarBrowserDot.classList.toggle('is-ok', found);
+    el.sidebarBrowserDot.classList.toggle('is-warn', !found);
+  }
+  if (el.sidebarSummaryLine) {
+    el.sidebarSummaryLine.textContent = `${shortName} • ${quotaStr}`;
+  }
+}
+
+function syncQuotaPillsUI(label) {
+  el.obQuotaPills?.forEach((pill) => {
+    pill.classList.toggle('is-active', pill.dataset.obQuota === label);
+  });
+  el.smQuotaPills?.forEach((pill) => {
+    pill.classList.toggle('is-active', pill.dataset.quota === label);
+  });
+  el.cfgQuotaPills?.forEach((pill) => {
+    pill.classList.toggle('is-active', pill.dataset.cfgQuota === label);
+  });
+}
+
+async function selectPreferredBrowser(browserObj) {
+  if (!browserObj) return;
+  const saved = await saveConfigPatch(
+    {
+      captureEngine: {
+        preferredBrowserName: browserObj.name || '',
+        preferredBrowserChannel: browserObj.channel || '',
+        preferredBrowserPath: browserObj.executablePath || ''
+      }
+    },
+    `Active capture browser: ${browserObj.name}`
+  );
+  if (saved) {
+    state.appConfig = saved;
+  }
+  await refreshSystemStatusForOnboarding();
+}
+
+function renderBrowserSelectors(info) {
+  const list = Array.isArray(info?.detectedBrowsers) ? info.detectedBrowsers : [];
+  const activeName = info?.preferredBrowserName || info?.browserName || '';
+  const activeChannel = info?.browserChannel || '';
+
+  const isSelectedBrowser = (b) => {
+    if (activeName && b.name && b.name.toLowerCase() === activeName.toLowerCase()) return true;
+    if (activeChannel && b.channel && b.channel.toLowerCase() === activeChannel.toLowerCase()) return true;
+    return false;
+  };
+
+  if (el.obBrowsersList) {
+    el.obBrowsersList.innerHTML = '';
+    if (list.length === 0) {
+      const emptyRow = document.createElement('div');
+      emptyRow.className = 'ob-browser-row';
+      emptyRow.innerHTML = `<span class="ob-browser-row-left"><strong>No Chromium Browser Detected</strong></span><span class="mono-meta">Install Chrome or Edge</span>`;
+      el.obBrowsersList.appendChild(emptyRow);
+    } else {
+      list.forEach((b) => {
+        const selected = isSelectedBrowser(b);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `ob-browser-row${selected ? ' is-selected' : ''}`;
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', String(selected));
+
+        const left = document.createElement('span');
+        left.className = 'ob-browser-row-left';
+        const dot = document.createElement('span');
+        dot.className = 'ob-browser-dot';
+        const title = document.createElement('strong');
+        title.textContent = b.name || 'Chromium';
+        left.append(dot, title);
+
+        const right = document.createElement('span');
+        right.className = 'ob-browser-meta-right';
+        const tag = document.createElement('span');
+        tag.className = 'ob-browser-channel mono-meta';
+        tag.textContent = b.channel || 'local';
+        const check = document.createElement('span');
+        check.className = 'ob-browser-check';
+        check.textContent = selected ? '✓' : '';
+        right.append(tag, check);
+
+        btn.append(left, right);
+        btn.addEventListener('click', () => selectPreferredBrowser(b));
+        el.obBrowsersList.appendChild(btn);
+      });
+    }
+  }
+
+  if (el.sidebarBrowserPills) {
+    el.sidebarBrowserPills.innerHTML = '';
+    if (list.length === 0) {
+      const span = document.createElement('span');
+      span.className = 'mono-meta';
+      span.textContent = 'No Chromium found';
+      el.sidebarBrowserPills.appendChild(span);
+    } else {
+      list.forEach((b) => {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `sidebar-browser-pill${isSelectedBrowser(b) ? ' is-active' : ''}`;
+        pill.textContent = shortenBrowserName(b.name);
+        pill.title = b.name || '';
+        pill.addEventListener('click', () => selectPreferredBrowser(b));
+        el.sidebarBrowserPills.appendChild(pill);
+      });
+    }
+  }
+
+  if (el.cfgBrowserSelect) {
+    el.cfgBrowserSelect.innerHTML = '';
+    if (list.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'No Chromium browser detected';
+      el.cfgBrowserSelect.appendChild(opt);
+    } else {
+      list.forEach((b, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = `${b.name}${b.channel ? ` (${b.channel})` : ''}`;
+        if (isSelectedBrowser(b)) opt.selected = true;
+        el.cfgBrowserSelect.appendChild(opt);
+      });
+    }
+  }
+}
+
 async function refreshSystemStatusForOnboarding() {
   try {
     const res = await fetch('/api/system/status');
     if (!res.ok) throw new Error('Status unavailable');
     const info = await res.json();
+    state.systemInfo = info;
     if (info.config) {
       state.appConfig = info.config;
-      syncOnboardingQuotaUI(info.config.storageQuotaLabel || '10 GB');
+      syncQuotaPillsUI(info.config.storageQuotaLabel || '10 GB');
     }
     if (el.desktopVersionBadge && info.appVersion && updaterUiState.mode === 'idle') {
       el.desktopVersionBadge.textContent = `v${info.appVersion}`;
+    }
+    if (el.cfgVersionBadge && info.appVersion) {
+      el.cfgVersionBadge.textContent = `v${info.appVersion}`;
     }
     if (el.obDataDir && info.dataDir) {
       el.obDataDir.textContent = info.dataDir;
@@ -1861,54 +2014,9 @@ async function refreshSystemStatusForOnboarding() {
     if (el.cfgWorkspaceDirText && info.dataDir) {
       el.cfgWorkspaceDirText.textContent = info.dataDir;
     }
-    if (el.sidebarBrowserDot && el.sidebarBrowserName) {
-      el.sidebarBrowserDot.classList.toggle('is-ok', Boolean(info.browserFound));
-      el.sidebarBrowserDot.classList.toggle('is-warn', !info.browserFound);
-      el.sidebarBrowserName.textContent = info.browserFound
-        ? `${info.browserName} (${info.browserChannel || 'local'})`
-        : 'No Chromium found';
-    }
-    if (el.obBrowserBadge && el.obBrowserName && el.obBrowserDetail) {
-      if (info.browserFound) {
-        el.obBrowserBadge.textContent = 'Verified';
-        el.obBrowserBadge.className = 'ob-status-badge is-ok';
-        el.obBrowserName.textContent = `${info.browserName} Ready`;
-        el.obBrowserDetail.textContent = `Detected local ${info.browserName} (${info.browserChannel || 'local'}) — zero downloads needed.`;
-      } else {
-        el.obBrowserBadge.textContent = 'Not Found';
-        el.obBrowserBadge.className = 'ob-status-badge is-warn';
-        el.obBrowserName.textContent = 'No Chromium Browser Detected';
-        el.obBrowserDetail.textContent = 'Install Google Chrome, Microsoft Edge, or Brave to run captures.';
-      }
-    }
-    if (el.obBrowsersList) {
-      const list = Array.isArray(info.detectedBrowsers) ? info.detectedBrowsers : [];
-      el.obBrowsersList.innerHTML = '';
-      if (list.length === 0) {
-        const emptyRow = document.createElement('div');
-        emptyRow.className = 'ob-browser-row';
-        emptyRow.innerHTML = `<span class="ob-browser-row-left">No Chromium binaries detected on PATH</span><span class="mono-meta">Missing</span>`;
-        el.obBrowsersList.appendChild(emptyRow);
-      } else {
-        list.forEach((b) => {
-          const row = document.createElement('div');
-          row.className = 'ob-browser-row';
-          const left = document.createElement('span');
-          left.className = 'ob-browser-row-left';
-          const dot = document.createElement('span');
-          dot.className = 'ob-browser-dot';
-          const title = document.createElement('strong');
-          title.textContent = b.name || 'Chromium';
-          left.append(dot, title);
-          const right = document.createElement('span');
-          right.className = 'ob-browser-path';
-          right.title = b.executablePath || '';
-          right.textContent = b.executablePath || b.channel || 'local';
-          row.append(left, right);
-          el.obBrowsersList.appendChild(row);
-        });
-      }
-    }
+
+    updateSidebarSummaryBar();
+    renderBrowserSelectors(info);
 
     // Persistent userData/config.json check: never re-triggers across app updates once completed
     if (window.copyitDesktop?.isDesktop && !info.onboardingCompleted && !onboardingAutoOpened) {
@@ -1918,14 +2026,9 @@ async function refreshSystemStatusForOnboarding() {
   } catch {}
 }
 
-function syncOnboardingQuotaUI(label) {
-  el.obQuotaPills?.forEach((pill) => {
-    pill.classList.toggle('is-active', pill.dataset.obQuota === label);
-  });
-}
-
 function setOnboardingStep(step) {
   onboardingStep = Math.max(1, Math.min(3, Number(step) || 1));
+  if (el.obStepNum) el.obStepNum.textContent = String(onboardingStep);
   el.obStep1?.classList.toggle('hidden', onboardingStep !== 1);
   el.obStep2?.classList.toggle('hidden', onboardingStep !== 2);
   el.obStep3?.classList.toggle('hidden', onboardingStep !== 3);
@@ -1941,11 +2044,14 @@ function setOnboardingStep(step) {
 
   if (onboardingStep === 1 || onboardingStep === 2) {
     refreshSystemStatusForOnboarding();
+  } else if (onboardingStep === 3) {
+    loadMcpCenter();
   }
 }
 
 function openOnboarding() {
   if (!el.onboardingModal) return;
+  loadMcpCenter();
   setOnboardingStep(1);
   el.onboardingModal.classList.remove('hidden');
   el.onboardingModal.setAttribute('aria-hidden', 'false');
@@ -1964,7 +2070,7 @@ async function closeOnboarding(markDone = true) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ storageQuotaLabel: quotaLabel })
       });
-      loadHistory();
+      await Promise.all([refreshSystemStatusForOnboarding(), loadHistory()]);
     } catch {}
   }
 }
@@ -2024,21 +2130,34 @@ async function loadAnalytics() {
     if (el.analyticsSparkline) {
       el.analyticsSparkline.innerHTML = '';
       if (samples.length === 0) {
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 8; i++) {
+          const col = document.createElement('div');
+          col.className = 'spark-bar-col';
           const bar = document.createElement('div');
           bar.className = 'spark-bar';
           bar.style.height = '12%';
-          el.analyticsSparkline.appendChild(bar);
+          col.appendChild(bar);
+          el.analyticsSparkline.appendChild(col);
         }
       } else {
         const maxVal = Math.max(1, ...samples.map((s) => Number(s.tokensSaved || 1)));
         samples.forEach((s, idx) => {
+          const col = document.createElement('div');
+          col.className = 'spark-bar-col';
+
+          const tip = document.createElement('div');
+          tip.className = 'spark-tooltip';
+          const dt = s.createdAt ? new Date(s.createdAt).toLocaleDateString() : 'Recent';
+          const toks = Number(s.tokensSaved || 0).toLocaleString();
+          tip.textContent = `${s.domain || 'site'} · ${dt} · ~${toks} tokens`;
+
           const bar = document.createElement('div');
           bar.className = `spark-bar${idx === samples.length - 1 ? ' is-accent' : ''}`;
-          const pct = Math.max(12, Math.round((Number(s.tokensSaved || 0) / maxVal) * 100));
+          const pct = Math.max(14, Math.round((Number(s.tokensSaved || 0) / maxVal) * 100));
           bar.style.height = `${pct}%`;
-          bar.title = `${s.domain || 'site'}: ~${Number(s.tokensSaved || 0).toLocaleString()} tokens saved`;
-          el.analyticsSparkline.appendChild(bar);
+
+          col.append(tip, bar);
+          el.analyticsSparkline.appendChild(col);
         });
       }
     }
@@ -2081,9 +2200,7 @@ async function loadStorageManager() {
     if (el.smSegNext) el.smSegNext.style.width = `${Math.round((Number(bd.nextBytes || 0) / bdTotal) * 100)}%`;
     if (el.smSegAssets) el.smSegAssets.style.width = `${Math.round((Number(bd.assetsBytes || 0) / bdTotal) * 100)}%`;
 
-    el.smQuotaPills?.forEach((pill) => {
-      pill.classList.toggle('is-active', pill.dataset.quota === quotaLabel);
-    });
+    syncQuotaPillsUI(quotaLabel);
     if (el.optAutoCleanup) el.optAutoCleanup.checked = Boolean(data.autoCleanupEnabled);
     if (el.optCleanupThreshold) el.optCleanupThreshold.value = String(data.autoCleanupThresholdPct || 90);
     if (el.smThresholdLabel) el.smThresholdLabel.textContent = `${data.autoCleanupThresholdPct || 90}%`;
@@ -2199,36 +2316,35 @@ async function loadSettingsConfig() {
     if (!config) return;
     state.appConfig = config;
 
-    if (el.cfgAutoOpenFolder) el.cfgAutoOpenFolder.checked = Boolean(config.outputs?.autoOpenFolder);
-    if (el.cfgOptimizeAssets) el.cfgOptimizeAssets.checked = config.outputs?.optimizeAssets !== false;
-    if (el.cfgDefaultPreset) el.cfgDefaultPreset.value = config.outputs?.defaultPreset || 'auto';
     if (el.cfgViewportSize) {
       const vp = `${config.captureEngine?.viewportWidth || 1440}x${config.captureEngine?.viewportHeight || 900}`;
-      el.cfgViewportSize.value = vp;
+      const hasOption = Array.from(el.cfgViewportSize.options).some((o) => o.value === vp);
+      el.cfgViewportSize.value = hasOption ? vp : '1440x900';
     }
     if (el.cfgShadowDom) el.cfgShadowDom.checked = config.captureEngine?.shadowDomDeepCapture !== false;
-    if (el.cfgHeadfulDebug) el.cfgHeadfulDebug.checked = Boolean(config.captureEngine?.headfulDebug);
-    if (el.cfgIdleTimeout) el.cfgIdleTimeout.value = String(config.captureEngine?.networkIdleTimeoutMs || 1400);
-    if (el.cfgIdleTimeoutVal) el.cfgIdleTimeoutVal.textContent = `${config.captureEngine?.networkIdleTimeoutMs || 1400}ms`;
     if (el.cfgAutoUpdate) el.cfgAutoUpdate.checked = config.updates?.autoCheckOnLaunch !== false;
-    if (el.cfgReleaseChannel) el.cfgReleaseChannel.value = config.updates?.releaseChannel || 'stable';
     if (el.cfgWorkspaceDirText && config.defaultWorkspaceDir) {
       el.cfgWorkspaceDirText.textContent = config.defaultWorkspaceDir;
     }
+    if (el.cfgVersionBadge) {
+      const v = updaterUiState.baseVersion || state.systemInfo?.appVersion || '1.3.5';
+      el.cfgVersionBadge.textContent = `v${v}`;
+    }
+    syncQuotaPillsUI(config.storageQuotaLabel || '10 GB');
+    if (state.systemInfo) renderBrowserSelectors(state.systemInfo);
   } catch {}
 }
 
-function renderMcpClientPreview() {
-  if (!state.mcpData?.clients) return;
-  const client = state.mcpData.clients[state.selectedMcpClient] || state.mcpData.clients.claude;
-  if (!client) return;
-  if (el.mcpTargetConfigPath) el.mcpTargetConfigPath.textContent = client.configPath;
-  if (el.mcpJsonPreview) {
-    el.mcpJsonPreview.innerHTML = '';
+function renderUniversalMcpJson() {
+  const jsonText = state.mcpData?.universalJson || '';
+  if (!jsonText) return;
+  [el.mcpJsonPreview, el.obMcpJsonPreview].forEach((preEl) => {
+    if (!preEl) return;
+    preEl.innerHTML = '';
     const code = document.createElement('code');
-    code.textContent = client.json;
-    el.mcpJsonPreview.appendChild(code);
-  }
+    code.textContent = jsonText;
+    preEl.appendChild(code);
+  });
 }
 
 async function loadMcpCenter() {
@@ -2238,15 +2354,15 @@ async function loadMcpCenter() {
     const data = await res.json();
     state.mcpData = data;
 
-    if (el.mcpTransportBadge) el.mcpTransportBadge.textContent = `${data.transport || 'stdio'} · ${data.status || 'ready'}`;
     if (el.mcpPidBadge) el.mcpPidBadge.textContent = `PID ${data.pid || '--'} · up ${data.uptimeSeconds || 0}s`;
     if (el.mcpScriptPath) el.mcpScriptPath.textContent = data.mcpServerPath || 'mcp-server.js';
-    renderMcpClientPreview();
+    renderUniversalMcpJson();
 
-    if (el.mcpToolsCount) el.mcpToolsCount.textContent = `${(data.tools || []).length} tools`;
+    const tools = Array.isArray(data.tools) ? data.tools : [];
+    if (el.mcpToolsHeading) el.mcpToolsHeading.textContent = `Exposed Tools (${tools.length})`;
     if (el.mcpToolsList) {
       el.mcpToolsList.innerHTML = '';
-      (data.tools || []).forEach((tool) => {
+      tools.forEach((tool) => {
         const card = document.createElement('div');
         card.className = 'mcp-tool-card';
 
@@ -2413,6 +2529,13 @@ function init() {
     el.btnToggleSidebar.setAttribute('aria-expanded', String(!collapsed));
   };
   el.btnToggleSidebar.addEventListener('click', toggleSidebarCollapse);
+
+  el.btnSidebarDrawerToggle?.addEventListener('click', () => {
+    if (!el.sidebarFooter) return;
+    const isExpanded = el.sidebarFooter.classList.toggle('is-expanded');
+    el.sidebarFooter.classList.toggle('is-collapsed', !isExpanded);
+    el.btnSidebarDrawerToggle.setAttribute('aria-expanded', String(isExpanded));
+  });
 
   el.railCapture?.addEventListener('click', () => switchView('capture'));
   el.railInspector?.addEventListener('click', () => {
@@ -2658,26 +2781,13 @@ function init() {
   el.obQuotaPills?.forEach((pill) => {
     pill.addEventListener('click', async () => {
       const quotaLabel = pill.dataset.obQuota;
-      syncOnboardingQuotaUI(quotaLabel);
+      syncQuotaPillsUI(quotaLabel);
       await saveConfigPatch({ storageQuotaLabel: quotaLabel }, `Storage quota set to ${quotaLabel}`);
       loadHistory();
     });
   });
 
-  el.obMcpButtons?.forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const clientKey = btn.dataset.obMcpCopy;
-      try {
-        const r = await fetch('/api/mcp/status');
-        const info = r.ok ? await r.json() : {};
-        const client = info.clients?.[clientKey];
-        if (!client) return copyMcpConfig();
-        await copyText(client.json, `Copied ${client.label} MCP config!`);
-      } catch {
-        copyMcpConfig();
-      }
-    });
-  });
+  el.btnObCopyMcp?.addEventListener('click', copyMcpConfig);
 
   // Settings Tab Switching & Smooth Accordion Toggles
   el.settingsTabs?.forEach((tab) => {
@@ -2728,41 +2838,40 @@ function init() {
     await saveConfigPatch({ autoCleanupThresholdPct: Number(el.optCleanupThreshold.value) || 90 });
   });
 
-  // Core Settings persistence
-  el.cfgAutoOpenFolder?.addEventListener('change', () =>
-    saveConfigPatch({ outputs: { autoOpenFolder: el.cfgAutoOpenFolder.checked } }, 'Output setting saved')
-  );
-  el.cfgOptimizeAssets?.addEventListener('change', () =>
-    saveConfigPatch({ outputs: { optimizeAssets: el.cfgOptimizeAssets.checked } }, 'Output setting saved')
-  );
-  el.cfgDefaultPreset?.addEventListener('change', () => {
-    saveConfigPatch({ outputs: { defaultPreset: el.cfgDefaultPreset.value } }, 'Default preset saved');
-    selectPreset(el.cfgDefaultPreset.value, true);
+  // Editorial Settings persistence
+  el.cfgBrowserSelect?.addEventListener('change', async () => {
+    const idx = Number(el.cfgBrowserSelect.value);
+    const list = state.systemInfo?.detectedBrowsers || [];
+    if (Number.isFinite(idx) && list[idx]) {
+      await selectPreferredBrowser(list[idx]);
+    }
   });
   el.cfgViewportSize?.addEventListener('change', () => {
     const [w, h] = String(el.cfgViewportSize.value || '1440x900').split('x').map(Number);
-    saveConfigPatch({ captureEngine: { viewportWidth: w || 1440, viewportHeight: h || 900 } }, 'Viewport saved');
+    saveConfigPatch({ captureEngine: { viewportWidth: w || 1440, viewportHeight: h || 900 } }, 'Viewport preset saved');
   });
   el.cfgShadowDom?.addEventListener('change', () =>
-    saveConfigPatch({ captureEngine: { shadowDomDeepCapture: el.cfgShadowDom.checked } }, 'Shadow DOM setting saved')
+    saveConfigPatch({ captureEngine: { shadowDomDeepCapture: el.cfgShadowDom.checked } }, 'Shadow DOM mode saved')
   );
-  el.cfgHeadfulDebug?.addEventListener('change', () =>
-    saveConfigPatch({ captureEngine: { headfulDebug: el.cfgHeadfulDebug.checked } }, 'Browser debug default saved')
-  );
-  el.cfgIdleTimeout?.addEventListener('input', () => {
-    if (el.cfgIdleTimeoutVal) el.cfgIdleTimeoutVal.textContent = `${el.cfgIdleTimeout.value}ms`;
+  el.cfgQuotaPills?.forEach((pill) => {
+    pill.addEventListener('click', async () => {
+      const quotaLabel = pill.dataset.cfgQuota;
+      syncQuotaPillsUI(quotaLabel);
+      await saveConfigPatch({ storageQuotaLabel: quotaLabel }, `Storage quota updated to ${quotaLabel}`);
+      await Promise.all([loadStorageManager(), loadHistory()]);
+    });
   });
-  el.cfgIdleTimeout?.addEventListener('change', () =>
-    saveConfigPatch(
-      { captureEngine: { networkIdleTimeoutMs: Number(el.cfgIdleTimeout.value) || 1400 } },
-      'Idle timeout saved'
-    )
-  );
+  el.btnCfgOpenStorage?.addEventListener('click', () => {
+    activateSettingsTab('analytics');
+    const smCard = document.getElementById('storage-manager-card');
+    if (smCard) {
+      smCard.classList.add('is-open');
+      smCard.querySelector('.accordion-header')?.setAttribute('aria-expanded', 'true');
+      smCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
   el.cfgAutoUpdate?.addEventListener('change', () =>
-    saveConfigPatch({ updates: { autoCheckOnLaunch: el.cfgAutoUpdate.checked } }, 'Update setting saved')
-  );
-  el.cfgReleaseChannel?.addEventListener('change', () =>
-    saveConfigPatch({ updates: { releaseChannel: el.cfgReleaseChannel.value } }, 'Release channel saved')
+    saveConfigPatch({ updates: { autoCheckOnLaunch: el.cfgAutoUpdate.checked } }, 'Auto-update setting saved')
   );
   el.btnCfgChangeFolder?.addEventListener('click', async () => {
     if (window.copyitDesktop?.pickFolder) {
@@ -2790,61 +2899,30 @@ function init() {
     openOnboarding();
   });
 
-  // MCP Control Center
-  el.mcpClientTabs?.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      state.selectedMcpClient = tab.dataset.mcpClient || 'claude';
-      el.mcpClientTabs.forEach((t) => t.classList.toggle('is-active', t === tab));
-      renderMcpClientPreview();
-    });
-  });
-
-  el.btnMcpCopyJson?.addEventListener('click', () => {
-    const client = state.mcpData?.clients?.[state.selectedMcpClient];
-    if (client) {
-      copyText(client.json, `Copied ${client.label} MCP JSON!`);
-    }
-  });
-
-  el.btnMcpAutoInject?.addEventListener('click', async () => {
-    const clientKey = state.selectedMcpClient || 'claude';
-    try {
-      const r = await fetch('/api/mcp/inject', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client: clientKey })
-      });
-      const out = await r.json();
-      if (!r.ok) throw new Error(out.error || 'Inject failed');
-      toast(`Injected CopyIt into ${out.configPath}`);
-    } catch (err) {
-      toast(err.message, true);
-    }
-  });
+  // Unified MCP Configuration
+  el.btnMcpCopyJson?.addEventListener('click', copyMcpConfig);
 
   el.btnMcpTestHandshake?.addEventListener('click', async () => {
     if (!el.btnMcpTestHandshake) return;
     el.btnMcpTestHandshake.disabled = true;
-    el.btnMcpTestHandshake.textContent = 'Pinging stdio...';
     if (el.mcpLatencyBadge) {
-      el.mcpLatencyBadge.textContent = 'Testing...';
-      el.mcpLatencyBadge.classList.remove('is-ok');
+      el.mcpLatencyBadge.textContent = 'stdio • pinging...';
     }
+    el.btnMcpTestHandshake.classList.remove('is-ok');
     try {
       const r = await fetch('/api/mcp/test', { method: 'POST' });
       const res = await r.json();
       if (!r.ok || !res.ok) throw new Error(res.error || 'Handshake failed');
       if (el.mcpLatencyBadge) {
-        el.mcpLatencyBadge.textContent = `${res.latencyMs} ms · ${res.toolsCount} tools`;
-        el.mcpLatencyBadge.classList.add('is-ok');
+        el.mcpLatencyBadge.textContent = `stdio • ready • ${res.latencyMs} ms`;
       }
-      toast(`MCP Handshake verified in ${res.latencyMs} ms`);
+      el.btnMcpTestHandshake.classList.add('is-ok');
+      toast(`MCP Handshake verified in ${res.latencyMs} ms (${res.toolsCount} tools)`);
     } catch (err) {
-      if (el.mcpLatencyBadge) el.mcpLatencyBadge.textContent = 'Failed';
+      if (el.mcpLatencyBadge) el.mcpLatencyBadge.textContent = 'stdio • failed • Retry';
       toast(`MCP handshake error: ${err.message}`, true);
     } finally {
       el.btnMcpTestHandshake.disabled = false;
-      el.btnMcpTestHandshake.textContent = 'Test MCP Handshake';
     }
   });
 

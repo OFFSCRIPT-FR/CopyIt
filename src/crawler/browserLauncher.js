@@ -92,11 +92,19 @@ export function detectAllAvailableBrowsers() {
  * 3. Brave Browser (executablePath)
  * 4. Local Playwright Chromium (developer fallback)
  */
-export function detectAvailableBrowser() {
+export function detectAvailableBrowser(preferred = null) {
   const all = detectAllAvailableBrowsers();
   if (all.length > 0) {
-    // channel 'brave' is launched via executablePath rather than Playwright named channel
-    const primary = all[0];
+    let selected = null;
+    if (preferred && (preferred.executablePath || preferred.channel || preferred.name)) {
+      selected = all.find(
+        (b) =>
+          (preferred.executablePath && b.executablePath === preferred.executablePath) ||
+          (preferred.channel && b.channel === preferred.channel) ||
+          (preferred.name && b.name === preferred.name)
+      );
+    }
+    const primary = selected || all[0];
     return {
       ...primary,
       launchChannel: primary.channel === 'brave' ? null : primary.channel
@@ -167,7 +175,8 @@ export async function launchCaptureBrowser({
   headful = false,
   persistentProfileDir = null,
   viewportWidth = 1440,
-  viewportHeight = 900
+  viewportHeight = 900,
+  preferredBrowser = null
 } = {}) {
   const isWindows = process.platform === 'win32';
 
@@ -215,7 +224,7 @@ export async function launchCaptureBrowser({
   let context = null;
   let page = null;
 
-  const detected = detectAvailableBrowser();
+  const detected = detectAvailableBrowser(preferredBrowser);
   if (!detected.found) {
     throw new Error('No Chromium browser found on this PC. Please install Google Chrome, Microsoft Edge, or Brave.');
   }

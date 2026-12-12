@@ -13,6 +13,7 @@ export const STORAGE_QUOTA_PRESETS = {
 
 export const DEFAULT_CONFIG = {
   onboardingCompleted: false,
+  onboardingSchemaVersion: 2,
   onboardingVersion: 2,
   defaultWorkspaceDir: '',
   storageQuotaBytes: STORAGE_QUOTA_PRESETS['10 GB'],
@@ -28,6 +29,9 @@ export const DEFAULT_CONFIG = {
     exportSkillMd: true
   },
   captureEngine: {
+    preferredBrowserName: '',
+    preferredBrowserChannel: '',
+    preferredBrowserPath: '',
     viewportWidth: 1440,
     viewportHeight: 900,
     headfulDebug: false,
@@ -137,6 +141,10 @@ export function createConfigStore({ userDataDir, defaultWorkspaceDir = '' }) {
   }
 
   async function saveConfig(nextPartial) {
+    return saveConfigSync(nextPartial);
+  }
+
+  function saveConfigSync(nextPartial) {
     const current = readConfigSync();
     const merged = deepMerge(current, nextPartial || {});
     if (nextPartial && (nextPartial.storageQuotaLabel !== undefined || nextPartial.storageQuotaBytes !== undefined)) {
@@ -144,8 +152,8 @@ export function createConfigStore({ userDataDir, defaultWorkspaceDir = '' }) {
       merged.storageQuotaLabel = q.storageQuotaLabel;
       merged.storageQuotaBytes = q.storageQuotaBytes;
     }
-    await fsp.mkdir(rootDir, { recursive: true });
-    await fsp.writeFile(configPath, JSON.stringify(merged, null, 2), 'utf8');
+    fs.mkdirSync(rootDir, { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), 'utf8');
     return merged;
   }
 
@@ -208,6 +216,7 @@ export function createConfigStore({ userDataDir, defaultWorkspaceDir = '' }) {
     analyticsPath,
     readConfigSync,
     saveConfig,
+    saveConfigSync,
     readAnalyticsSync,
     recordCaptureAnalytics
   };

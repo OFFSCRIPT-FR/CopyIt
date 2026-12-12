@@ -70,6 +70,7 @@ function getAutoUpdater() {
       });
     });
     updaterInstance.on('before-quit-for-update', () => {
+      isQuittingForUpdate = true;
       void cleanupBeforeQuit();
     });
     updaterInstance.on('error', (err) => {
@@ -174,6 +175,8 @@ async function saveConfiguredDataDir(dataDir) {
 }
 
 let updateShutdownDone = false;
+let isQuittingForUpdate = false;
+
 async function cleanupBeforeQuit() {
   if (updateShutdownDone) return;
   updateShutdownDone = true;
@@ -184,6 +187,14 @@ async function cleanupBeforeQuit() {
     try {
       serverHandle.server.closeAllConnections?.();
       serverHandle.server.close();
+    } catch {}
+  }
+  if (isQuittingForUpdate) {
+    try {
+      if (splashWindow && !splashWindow.isDestroyed()) splashWindow.destroy();
+    } catch {}
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
     } catch {}
   }
 }
@@ -387,9 +398,11 @@ ipcMain.handle('copyit:update-download', async () => {
 
 ipcMain.handle('copyit:update-install', async () => {
   if (!app.isPackaged) return false;
+  isQuittingForUpdate = true;
   await cleanupBeforeQuit();
   setImmediate(() => {
-    getAutoUpdater().quitAndInstall(false, true);
+    app.removeAllListeners('window-all-closed');
+    getAutoUpdater().quitAndInstall(true, true);
   });
   return true;
 });
@@ -426,6 +439,7 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {
+  if (isQuittingForUpdate) return;
   void cleanupBeforeQuit();
   if (process.platform !== 'darwin') {
     app.quit();

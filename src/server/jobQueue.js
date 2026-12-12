@@ -268,6 +268,14 @@ export function createJobQueue({ tempRoot, dataDir = null, configStore = null, c
           viewportHeight: engineCfg.viewportHeight || 900,
           shadowDomDeepCapture: engineCfg.shadowDomDeepCapture !== false,
           networkIdleTimeoutMs: Number(engineCfg.networkIdleTimeoutMs) || 1400,
+          preferredBrowser:
+            engineCfg.preferredBrowserPath || engineCfg.preferredBrowserChannel || engineCfg.preferredBrowserName
+              ? {
+                  name: engineCfg.preferredBrowserName || '',
+                  channel: engineCfg.preferredBrowserChannel || '',
+                  executablePath: engineCfg.preferredBrowserPath || ''
+                }
+              : null,
           ...job.options,
           persistentProfileDir: job.options?.headful || job.options?.usePersistentProfile ? persistentProfileDir : null
         },

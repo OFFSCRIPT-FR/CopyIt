@@ -137,37 +137,62 @@
         <p id="sidebar-empty-text">No saved clones yet</p>
       </div>
 
-      <div class="sidebar-footer">
-        <div class="sidebar-engine-row" id="sidebar-browser-row" title="Active local Chromium engine">
-          <span class="sidebar-engine-dot" id="sidebar-browser-dot" aria-hidden="true"></span>
-          <span class="sidebar-engine-label" id="sidebar-browser-name">Detecting browser...</span>
-        </div>
-        <div class="sidebar-storage-row">
-          <span>Local Storage</span>
-          <span class="tabular-nums" id="sidebar-storage-label">0.0 MB</span>
-        </div>
-        <div class="sidebar-storage-track">
-          <div class="sidebar-storage-fill" id="sidebar-storage-fill" style="width: 0%;"></div>
-        </div>
-        <div class="sidebar-storage-actions">
-          <span class="tabular-nums" id="sidebar-temp-label">0.0 MB temp</span>
-          <button type="button" class="btn-purge-inline" id="btn-purge-temp" disabled>Purge Temp</button>
-        </div>
-        <div class="sidebar-footer-actions">
-          <button type="button" class="sidebar-mcp-btn" id="btn-copy-mcp" title="Open MCP Control Center or Copy MCP Config">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 22v-5"></path>
-              <path d="M9 8V2"></path>
-              <path d="M15 8V2"></path>
-              <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path>
-            </svg>
-            <span>Copy MCP Config</span>
-          </button>
-          <button type="button" class="btn-icon-only sidebar-drawer-btn" id="btn-open-mcp-drawer" title="Open MCP Control Center" aria-label="Open MCP Control Center">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="9 18 15 12 9 6"></polyline>
-            </svg>
-          </button>
+      <div class="sidebar-footer is-collapsed" id="sidebar-footer">
+        <button
+          type="button"
+          class="sidebar-footer-toggle"
+          id="btn-sidebar-drawer-toggle"
+          aria-expanded="false"
+          aria-controls="sidebar-footer-drawer"
+          title="Expand Engine, Storage & MCP Controls"
+        >
+          <span class="sidebar-footer-summary">
+            <span class="sidebar-engine-dot" id="sidebar-browser-dot" aria-hidden="true"></span>
+            <span class="sidebar-summary-text tabular-nums" id="sidebar-summary-line">Browser • 0.0 MB / 10 GB</span>
+          </span>
+          <svg class="sidebar-drawer-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="18 15 12 9 6 15"></polyline>
+          </svg>
+        </button>
+
+        <div class="sidebar-footer-collapse" id="sidebar-footer-drawer">
+          <div class="sidebar-footer-inner">
+            <div class="sidebar-browser-switcher">
+              <span class="sidebar-drawer-label">Active Engine</span>
+              <div class="sidebar-browser-pills" id="sidebar-browser-pills"></div>
+            </div>
+
+            <div class="sidebar-storage-block">
+              <div class="sidebar-storage-row">
+                <span>Local Storage</span>
+                <span class="tabular-nums" id="sidebar-storage-label">0.0 MB</span>
+              </div>
+              <div class="sidebar-storage-track">
+                <div class="sidebar-storage-fill" id="sidebar-storage-fill" style="width: 0%;"></div>
+              </div>
+              <div class="sidebar-storage-actions">
+                <span class="tabular-nums" id="sidebar-temp-label">0.0 MB temp</span>
+                <button type="button" class="btn-purge-inline" id="btn-purge-temp" disabled>Purge Temp</button>
+              </div>
+            </div>
+
+            <div class="sidebar-footer-actions">
+              <button type="button" class="sidebar-mcp-btn" id="btn-copy-mcp" title="Copy universal mcpServers JSON">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22v-5"></path>
+                  <path d="M9 8V2"></path>
+                  <path d="M15 8V2"></path>
+                  <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path>
+                </svg>
+                <span>Copy MCP Config</span>
+              </button>
+              <button type="button" class="btn-icon-only sidebar-drawer-btn" id="btn-open-mcp-drawer" title="Open MCP Settings" aria-label="Open MCP Settings">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </aside>
@@ -843,28 +868,28 @@
           </div>
         </section>
 
-        <!-- VIEW 5: SETTINGS, ANALYTICS, STORAGE MANAGER & MCP CONTROL CENTER -->
-        <section class="view view-settings" id="view-settings" aria-label="Settings, Analytics & MCP Control Center">
+        <!-- VIEW 5: SETTINGS, ANALYTICS, STORAGE MANAGER & UNIFIED MCP -->
+        <section class="view view-settings" id="view-settings" aria-label="Settings, Analytics & MCP">
           <div class="settings-shell">
             <header class="settings-header">
               <div>
-                <span class="settings-eyebrow">WORKSTATION CONFIGURATION</span>
-                <h1 class="settings-title">Settings, Analytics &amp; MCP Control Center</h1>
+                <span class="settings-eyebrow">WORKSTATION</span>
+                <h1 class="settings-title">Analytics, Settings &amp; MCP</h1>
               </div>
               <div class="settings-tab-bar" id="settings-tabs" role="tablist" aria-label="Settings Sections">
                 <button type="button" class="settings-tab-btn is-active" data-settings-tab="analytics" role="tab" aria-selected="true">Analytics &amp; Storage</button>
-                <button type="button" class="settings-tab-btn" data-settings-tab="preferences" role="tab" aria-selected="false">Capture &amp; App</button>
-                <button type="button" class="settings-tab-btn" data-settings-tab="mcp" role="tab" aria-selected="false">MCP Control Center</button>
+                <button type="button" class="settings-tab-btn" data-settings-tab="preferences" role="tab" aria-selected="false">Settings</button>
+                <button type="button" class="settings-tab-btn" data-settings-tab="mcp" role="tab" aria-selected="false">MCP</button>
               </div>
             </header>
 
-            <!-- TAB 1: ANALYTICS & COLLAPSIBLE STORAGE MANAGER -->
+            <!-- TAB 1: ANALYTICS & EXPANDABLE STORAGE -->
             <div class="settings-tab-panel is-active" id="settings-panel-analytics" data-settings-panel="analytics">
               <div class="analytics-card">
                 <div class="analytics-card-head">
                   <div>
                     <h2 class="section-heading">Local Capture Analytics</h2>
-                    <p class="section-sub">Real-time offline telemetry computed strictly from local captures and exported blueprints.</p>
+                    <p class="section-sub">Offline telemetry across cloned sites, blueprints, and token savings.</p>
                   </div>
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-analytics">Refresh</button>
                 </div>
@@ -903,17 +928,17 @@
                     </div>
                     <div class="format-bar-row">
                       <span><code>1-exact-static/</code></span>
-                      <div class="format-track"><div class="format-fill is-white" id="an-bar-static" style="width: 0%"></div></div>
+                      <div class="format-track"><div class="format-fill is-primary-bar" id="an-bar-static" style="width: 0%"></div></div>
                       <span class="mono-meta tabular-nums" id="an-val-static">0 MB</span>
                     </div>
                     <div class="format-bar-row">
                       <span><code>2-nextjs-app/</code></span>
-                      <div class="format-track"><div class="format-fill is-slate" id="an-bar-next" style="width: 0%"></div></div>
+                      <div class="format-track"><div class="format-fill is-slate-bar" id="an-bar-next" style="width: 0%"></div></div>
                       <span class="mono-meta tabular-nums" id="an-val-next">0 MB</span>
                     </div>
                     <div class="format-bar-row">
                       <span><code>SKILL.md</code></span>
-                      <div class="format-track"><div class="format-fill is-cyan" id="an-bar-skill" style="width: 0%"></div></div>
+                      <div class="format-track"><div class="format-fill is-cyan-bar" id="an-bar-skill" style="width: 0%"></div></div>
                       <span class="mono-meta tabular-nums" id="an-val-skill">0 KB</span>
                     </div>
                   </div>
@@ -926,8 +951,8 @@
                   <div class="storage-hdr-main">
                     <div class="storage-hdr-top">
                       <div>
-                        <h2 class="section-heading">Storage &amp; Clones Manager</h2>
-                        <p class="section-sub">Inspect per-project footprint, manage local disk quota, and trigger manual cleanup.</p>
+                        <h2 class="section-heading">Storage &amp; Clones</h2>
+                        <p class="section-sub">Disk usage by output type and per-project cleanup controls.</p>
                       </div>
                       <span class="storage-quota-readout mono-meta tabular-nums" id="sm-used-quota">0.0 MB / 10 GB</span>
                     </div>
@@ -953,22 +978,20 @@
                       <div class="quota-picker-wrap">
                         <span class="ctrl-label">Local Storage Quota</span>
                         <div class="quota-pills" id="sm-quota-pills" role="radiogroup" aria-label="Storage Quota">
-                          <button type="button" class="quota-pill" data-quota="1 GB">1 GB</button>
                           <button type="button" class="quota-pill" data-quota="5 GB">5 GB</button>
                           <button type="button" class="quota-pill is-active" data-quota="10 GB">10 GB</button>
                           <button type="button" class="quota-pill" data-quota="25 GB">25 GB</button>
-                          <button type="button" class="quota-pill" data-quota="50 GB">50 GB</button>
                           <button type="button" class="quota-pill" data-quota="Unlimited">Unlimited</button>
                         </div>
                       </div>
 
                       <div class="cleanup-toggle-wrap">
                         <label class="inline-switch-label" for="opt-auto-cleanup">
-                          <input type="checkbox" id="opt-auto-cleanup" />
+                          <input type="checkbox" class="matte-switch" id="opt-auto-cleanup" />
                           <span>Auto-purge temp orphans</span>
                         </label>
                         <div class="threshold-wrap">
-                          <span class="mono-meta" id="sm-threshold-label">90%</span>
+                          <span class="mono-meta tabular-nums" id="sm-threshold-label">90%</span>
                           <input type="range" id="opt-cleanup-threshold" min="70" max="98" step="2" value="90" aria-label="Auto-cleanup threshold" />
                         </div>
                       </div>
@@ -980,194 +1003,156 @@
               </div>
             </div>
 
-            <!-- TAB 2: COLLAPSIBLE CORE SETTINGS -->
+            <!-- TAB 2: EDITORIAL SETTINGS (3 CLEAN SCANNABLE GROUPS) -->
             <div class="settings-tab-panel" id="settings-panel-preferences" data-settings-panel="preferences">
-              <div class="accordion-card is-open" id="acc-output-defaults">
-                <div class="accordion-header" role="button" tabindex="0" aria-expanded="true" aria-controls="acc-output-body">
-                  <div>
-                    <h2 class="section-heading">Output &amp; Export Defaults</h2>
-                    <p class="section-sub">Configure default presets, asset optimization, and post-capture behaviors.</p>
+              <div class="editorial-settings">
+                <!-- Group 1: Capture Engine -->
+                <section class="editorial-group">
+                  <div class="editorial-group-head">
+                    <h2 class="editorial-group-title">Capture Engine</h2>
+                    <p class="editorial-group-desc">Browser binary, viewport dimensions, and DOM serialization depth.</p>
                   </div>
-                  <span class="accordion-chevron" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                  </span>
-                </div>
-                <div class="accordion-collapse" id="acc-output-body">
-                  <div class="accordion-inner settings-form-grid">
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Auto-open output folder after clone</strong>
-                        <span>Opens Windows Explorer when a capture finishes successfully</span>
+                  <div class="editorial-rows">
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Active Browser</strong>
+                        <span>Local Chromium binary launched for automated captures</span>
                       </div>
-                      <input type="checkbox" class="matte-switch" id="cfg-auto-open-folder" />
-                    </label>
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Optimize &amp; deduplicate mirrored assets</strong>
-                        <span>Shares asset streams cleanly across multi-page routes in <code>_assets/</code></span>
+                      <select id="cfg-browser-select" class="editorial-select" aria-label="Active Capture Browser"></select>
+                    </div>
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Viewport Preset</strong>
+                        <span>Default headless window dimensions</span>
                       </div>
-                      <input type="checkbox" class="matte-switch" id="cfg-optimize-assets" checked />
-                    </label>
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Default Preset Profile</strong>
-                        <span>Initial capture strategy selected in Capture Studio</span>
-                      </div>
-                      <select id="cfg-default-preset" class="matte-select">
-                        <option value="auto">Auto-Detect</option>
-                        <option value="standard">Static Site</option>
-                        <option value="nextjs-spa">Next.js / SPA</option>
-                        <option value="webgl-3d">3D WebGL</option>
-                      </select>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div class="accordion-card is-open" id="acc-capture-engine">
-                <div class="accordion-header" role="button" tabindex="0" aria-expanded="true" aria-controls="acc-engine-body">
-                  <div>
-                    <h2 class="section-heading">Capture Engine Settings</h2>
-                    <p class="section-sub">Tune Chromium viewport, Shadow DOM serialization, and network settle timing.</p>
-                  </div>
-                  <span class="accordion-chevron" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                  </span>
-                </div>
-                <div class="accordion-collapse" id="acc-engine-body">
-                  <div class="accordion-inner settings-form-grid">
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Default Capture Viewport</strong>
-                        <span>Resolution passed to headless Chromium during automated crawls</span>
-                      </div>
-                      <select id="cfg-viewport-size" class="matte-select">
+                      <select id="cfg-viewport-size" class="editorial-select" aria-label="Viewport Preset">
                         <option value="1440x900">1440 × 900 (Desktop)</option>
                         <option value="1920x1080">1920 × 1080 (Full HD)</option>
-                        <option value="1280x800">1280 × 800 (Compact)</option>
+                        <option value="390x844">390 × 844 (Mobile)</option>
                       </select>
-                    </label>
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Shadow DOM &amp; adoptedStyleSheets Deep Capture</strong>
-                        <span>Serializes open shadow roots and constructable CSS into declarative templates</span>
+                    </div>
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Deep Shadow DOM Mode</strong>
+                        <span>Serializes open shadow roots and adoptedStyleSheets into declarative templates</span>
                       </div>
                       <input type="checkbox" class="matte-switch" id="cfg-shadow-dom" checked />
-                    </label>
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Visible Browser Debug Mode (Default)</strong>
-                        <span>Opens an interactive Chromium window instead of headless mode by default</span>
-                      </div>
-                      <input type="checkbox" class="matte-switch" id="cfg-headful-debug" />
-                    </label>
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Network Idle Quiet Timeout</strong>
-                        <span>Wait duration for lazy chunks and WebGL assets before finalizing DOM</span>
-                      </div>
-                      <div class="slider-readout-wrap">
-                        <input type="range" id="cfg-idle-timeout" min="600" max="3500" step="200" value="1400" />
-                        <span class="mono-meta tabular-nums" id="cfg-idle-timeout-val">1400ms</span>
-                      </div>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div class="accordion-card" id="acc-app-updates">
-                <div class="accordion-header" role="button" tabindex="0" aria-expanded="false" aria-controls="acc-updates-body">
-                  <div>
-                    <h2 class="section-heading">App Behavior &amp; Updates</h2>
-                    <p class="section-sub">Auto-updater preferences, workspace folder location, and onboarding reset.</p>
-                  </div>
-                  <span class="accordion-chevron" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                  </span>
-                </div>
-                <div class="accordion-collapse" id="acc-updates-body">
-                  <div class="accordion-inner settings-form-grid">
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Auto-check for GitHub updates on launch</strong>
-                        <span>Downloads only after your confirmation; preserves userData &amp; clones</span>
-                      </div>
-                      <input type="checkbox" class="matte-switch" id="cfg-auto-update" checked />
-                    </label>
-                    <label class="setting-row-card">
-                      <div>
-                        <strong>Release Channel</strong>
-                        <span>Choose between stable releases or early pre-releases</span>
-                      </div>
-                      <select id="cfg-release-channel" class="matte-select">
-                        <option value="stable">Stable</option>
-                        <option value="beta">Beta</option>
-                      </select>
-                    </label>
-                    <div class="setting-row-card">
-                      <div>
-                        <strong>Workspace Clones Directory</strong>
-                        <span class="mono-meta" id="cfg-workspace-dir-text">Loading...</span>
-                      </div>
-                      <div class="row-btns">
-                        <button type="button" class="btn btn-secondary btn-sm" id="btn-cfg-change-folder">Change Folder</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="btn-cfg-check-updates">Check Updates</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="btn-cfg-reset-onboarding">Reset Onboarding</button>
-                      </div>
                     </div>
                   </div>
-                </div>
+                </section>
+
+                <!-- Group 2: Storage & Archive -->
+                <section class="editorial-group">
+                  <div class="editorial-group-head">
+                    <h2 class="editorial-group-title">Storage &amp; Archive</h2>
+                    <p class="editorial-group-desc">Persistent clones folder outside program files and local quota limit.</p>
+                  </div>
+                  <div class="editorial-rows">
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Output Directory</strong>
+                        <span class="mono-meta editorial-path" id="cfg-workspace-dir-text">Loading...</span>
+                      </div>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-cfg-change-folder">Change</button>
+                    </div>
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Storage Quota</strong>
+                        <span>Maximum local archive allowance</span>
+                      </div>
+                      <div class="quota-pills" id="cfg-quota-pills" role="radiogroup" aria-label="Settings Storage Quota">
+                        <button type="button" class="quota-pill" data-cfg-quota="5 GB">5 GB</button>
+                        <button type="button" class="quota-pill is-active" data-cfg-quota="10 GB">10 GB</button>
+                        <button type="button" class="quota-pill" data-cfg-quota="25 GB">25 GB</button>
+                        <button type="button" class="quota-pill" data-cfg-quota="Unlimited">Unlimited</button>
+                      </div>
+                    </div>
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Per-Clone Breakdown</strong>
+                        <span>Inspect static, Next.js, and asset sizes across saved clones</span>
+                      </div>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-cfg-open-storage">Inspect Clones →</button>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- Group 3: Updates & App -->
+                <section class="editorial-group editorial-group-last">
+                  <div class="editorial-group-head">
+                    <h2 class="editorial-group-title">Updates &amp; App</h2>
+                    <p class="editorial-group-desc">Silent in-place GitHub updates and initial setup preferences.</p>
+                  </div>
+                  <div class="editorial-rows">
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Application Version</strong>
+                        <span>Current local CopyIt Desktop build</span>
+                      </div>
+                      <div class="editorial-inline-actions">
+                        <span class="version-chip mono-meta" id="cfg-version-badge">v1.3.5</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-cfg-check-updates">Check for Updates</button>
+                      </div>
+                    </div>
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Auto-Check Updates on Launch</strong>
+                        <span>Silently checks GitHub Releases without wiping userData or clones</span>
+                      </div>
+                      <input type="checkbox" class="matte-switch" id="cfg-auto-update" checked />
+                    </div>
+                    <div class="editorial-row">
+                      <div class="editorial-row-label">
+                        <strong>Setup Wizard</strong>
+                        <span>Re-open the 3-step browser &amp; MCP quick setup modal</span>
+                      </div>
+                      <button type="button" class="btn btn-ghost btn-sm" id="btn-cfg-reset-onboarding">Replay Intro</button>
+                    </div>
+                  </div>
+                </section>
               </div>
             </div>
 
-            <!-- TAB 3: DETAILED MCP CONTROL CENTER -->
+            <!-- TAB 3: UNIFIED UNIVERSAL MCP CONFIGURATION -->
             <div class="settings-tab-panel" id="settings-panel-mcp" data-settings-panel="mcp">
-              <div class="mcp-status-card">
-                <div class="mcp-status-left">
-                  <div class="mcp-badge-row">
-                    <span class="mcp-live-dot" id="mcp-live-dot" aria-hidden="true"></span>
-                    <span class="mono-meta" id="mcp-transport-badge">stdio · local bridge</span>
-                    <span class="mono-meta" id="mcp-pid-badge">PID --</span>
-                  </div>
-                  <h2 class="section-heading">Model Context Protocol (MCP) Bridge</h2>
-                  <p class="section-sub mono-meta" id="mcp-script-path">Resolving mcp-server.js...</p>
-                </div>
-                <div class="mcp-status-actions">
-                  <span class="mcp-latency-pill mono-meta tabular-nums" id="mcp-latency-badge">Not tested</span>
-                  <button type="button" class="btn btn-primary btn-sm" id="btn-mcp-test-handshake">Test MCP Handshake</button>
-                </div>
-              </div>
-
-              <div class="mcp-config-card">
-                <div class="mcp-config-header">
+              <div class="mcp-universal-card">
+                <div class="mcp-universal-head">
                   <div>
-                    <h2 class="section-heading">Interactive Client Config Generator</h2>
-                    <p class="section-sub">Copy or auto-inject CopyIt's local stdio MCP entry into your AI coding IDE.</p>
+                    <h2 class="section-heading">Universal MCP Configuration</h2>
+                    <p class="section-sub">Standard <code>mcpServers.copyit</code> config compatible with Claude Code, Cursor, Windsurf, Antigravity, and Cline.</p>
                   </div>
-                  <div class="mcp-client-tabs" id="mcp-client-tabs" role="tablist">
-                    <button type="button" class="mcp-client-tab is-active" data-mcp-client="claude" role="tab">Claude Code</button>
-                    <button type="button" class="mcp-client-tab" data-mcp-client="cursor" role="tab">Cursor</button>
-                    <button type="button" class="mcp-client-tab" data-mcp-client="windsurf" role="tab">Windsurf</button>
-                    <button type="button" class="mcp-client-tab" data-mcp-client="antigravity" role="tab">Antigravity</button>
+                  <div class="mcp-universal-actions">
+                    <button type="button" class="mcp-handshake-pill mono-meta tabular-nums" id="btn-mcp-test-handshake" title="Run live stdio ping against mcp-server.js">
+                      <span class="mcp-live-dot" id="mcp-live-dot" aria-hidden="true"></span>
+                      <span id="mcp-latency-badge">stdio • ready • Test Handshake</span>
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-mcp-copy-json">Copy MCP JSON</button>
                   </div>
                 </div>
 
-                <div class="mcp-config-meta-row">
-                  <span class="mono-meta" id="mcp-target-config-path">~/.claude.json</span>
-                  <div class="mcp-config-btns">
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-mcp-copy-json">Copy JSON</button>
-                    <button type="button" class="btn btn-primary btn-sm" id="btn-mcp-auto-inject">Auto-Inject into Config</button>
-                  </div>
-                </div>
                 <pre class="mcp-json-pre" id="mcp-json-preview"><code>Loading MCP configuration...</code></pre>
+                <div class="mcp-universal-foot">
+                  <span class="mono-meta" id="mcp-script-path">Resolving mcp-server.js...</span>
+                  <span class="mono-meta" id="mcp-pid-badge">PID --</span>
+                </div>
               </div>
 
-              <div class="mcp-tools-section">
-                <div class="mcp-tools-head">
-                  <h2 class="section-heading">Exposed MCP Tools &amp; Resources Inspector</h2>
-                  <span class="mono-meta" id="mcp-tools-count">4 tools</span>
+              <!-- Collapsible Exposed Tools Row -->
+              <div class="accordion-card" id="mcp-tools-accordion">
+                <div class="accordion-header" role="button" tabindex="0" aria-expanded="false" aria-controls="mcp-tools-body">
+                  <div>
+                    <h2 class="section-heading" id="mcp-tools-heading">Exposed Tools (4)</h2>
+                    <p class="section-sub">Inspect input schemas or enable/disable individual MCP capabilities.</p>
+                  </div>
+                  <span class="accordion-chevron" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </span>
                 </div>
-                <div class="mcp-tools-list" id="mcp-tools-list"></div>
+                <div class="accordion-collapse" id="mcp-tools-body">
+                  <div class="accordion-inner">
+                    <div class="mcp-tools-list" id="mcp-tools-list"></div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1220,17 +1205,17 @@
     </div>
   </div>
 
-  <!-- Minimalist 3-Step Matte Onboarding Modal -->
+  <!-- Clean Theme-Aware 3-Step Onboarding Modal -->
   <div class="glass-modal-backdrop hidden" id="onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onboarding-title" aria-hidden="true">
-    <div class="glass-modal onboarding-modal onboarding-matte">
+    <div class="glass-modal onboarding-modal onboarding-clean">
       <div class="onboarding-header">
         <div class="onboarding-brand">
           <span class="brand-mark" aria-hidden="true">
             <img src="./logo.png" alt="CopyIt Logo" width="20" height="20" />
           </span>
           <div>
-            <h3 class="onboarding-title" id="onboarding-title">CopyIt Workstation Setup</h3>
-            <span class="onboarding-sub">Local Engine · Storage Quota · MCP Connect</span>
+            <h3 class="onboarding-title" id="onboarding-title">Welcome to CopyIt</h3>
+            <span class="onboarding-sub">Step <span id="ob-step-num">1</span> of 3</span>
           </div>
         </div>
         <div class="onboarding-steps-dots" id="onboarding-step-dots" aria-label="Onboarding Steps">
@@ -1243,39 +1228,28 @@
       </div>
 
       <div class="onboarding-body">
-        <!-- Step 1: Welcome & System Browser Check -->
+        <!-- Step 1: Browser Engine -->
         <div class="ob-pane" id="ob-step-1">
-          <span class="ob-eyebrow">Step 1 of 3 · Welcome &amp; Browser Engine</span>
-          <h2 class="ob-heading">Zero-Download Local Chromium Ready</h2>
-          <p class="ob-copy">CopyIt captures live sites, Shadow DOM styles, and Next.js scaffolds locally on your machine using your installed Chromium browser.</p>
-
-          <div class="ob-status-card" id="ob-browser-card">
-            <div class="ob-status-badge" id="ob-browser-badge">Checking...</div>
-            <div class="ob-status-meta">
-              <strong id="ob-browser-name">Scanning Chrome, Edge, Brave &amp; Chromium...</strong>
-              <span id="ob-browser-detail">Using installed binaries via playwright-core</span>
-            </div>
-          </div>
-
-          <div class="ob-browser-list" id="ob-browsers-list"></div>
+          <h2 class="ob-heading">Choose your capture browser</h2>
+          <p class="ob-copy">CopyIt uses a Chromium browser already installed on your PC — zero extra downloads needed. Click a browser below to set it as active.</p>
+          <div class="ob-clean-list" id="ob-browsers-list" role="listbox" aria-label="Detected Browsers"></div>
         </div>
 
-        <!-- Step 2: Workspace & Storage Limit -->
+        <!-- Step 2: Archive & Storage -->
         <div class="ob-pane hidden" id="ob-step-2">
-          <span class="ob-eyebrow">Step 2 of 3 · Workspace &amp; Storage Quota</span>
-          <h2 class="ob-heading">Choose Archive Location &amp; Disk Limit</h2>
-          <p class="ob-copy">Stored safely outside the program directory so app updates never wipe your clones or settings.</p>
+          <h2 class="ob-heading">Archive folder &amp; storage quota</h2>
+          <p class="ob-copy">Clones and settings are saved outside the program directory so updates never overwrite your data.</p>
 
-          <div class="ob-folder-card">
+          <div class="ob-clean-row">
             <div class="ob-folder-path-wrap">
-              <span class="ob-folder-label">Clone Output Directory</span>
+              <span class="ob-folder-label">Save Directory</span>
               <code class="ob-folder-path" id="ob-data-dir">Loading...</code>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-ob-change-folder">Change Folder</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ob-change-folder">Change</button>
           </div>
 
           <div class="ob-quota-block">
-            <span class="ob-folder-label">Local Storage Quota (default 10 GB)</span>
+            <span class="ob-folder-label">Local Storage Quota</span>
             <div class="quota-pills" id="ob-quota-pills" role="radiogroup" aria-label="Initial Storage Quota">
               <button type="button" class="quota-pill" data-ob-quota="5 GB">5 GB</button>
               <button type="button" class="quota-pill is-active" data-ob-quota="10 GB">10 GB</button>
@@ -1285,51 +1259,24 @@
           </div>
         </div>
 
-        <!-- Step 3: 1-Click MCP Agent Connect -->
+        <!-- Step 3: Universal MCP Connect -->
         <div class="ob-pane hidden" id="ob-step-3">
-          <span class="ob-eyebrow">Step 3 of 3 · 1-Click MCP Agent Connect</span>
-          <h2 class="ob-heading">Connect CopyIt to Your AI Coding IDE</h2>
-          <p class="ob-copy">Expose <code>clone_site</code>, <code>get_site_skill</code>, and <code>inspect_dom_structure</code> over local stdio with one click.</p>
+          <h2 class="ob-heading">Connect any AI coding agent</h2>
+          <p class="ob-copy">Claude Code, Cursor, Windsurf, Cline, and Antigravity all share the same standard <code>mcpServers</code> JSON config.</p>
 
-          <div class="ob-mcp-grid">
-            <button type="button" class="ob-mcp-card" data-ob-mcp-copy="claude">
-              <div>
-                <strong>Claude Code</strong>
-                <span class="mono-meta">~/.claude.json</span>
-              </div>
-              <span class="ob-copy-pill">Copy MCP Config</span>
-            </button>
-            <button type="button" class="ob-mcp-card" data-ob-mcp-copy="cursor">
-              <div>
-                <strong>Cursor</strong>
-                <span class="mono-meta">~/.cursor/mcp.json</span>
-              </div>
-              <span class="ob-copy-pill">Copy MCP Config</span>
-            </button>
-            <button type="button" class="ob-mcp-card" data-ob-mcp-copy="windsurf">
-              <div>
-                <strong>Windsurf</strong>
-                <span class="mono-meta">~/.codeium/windsurf/...</span>
-              </div>
-              <span class="ob-copy-pill">Copy MCP Config</span>
-            </button>
-            <button type="button" class="ob-mcp-card" data-ob-mcp-copy="antigravity">
-              <div>
-                <strong>Antigravity IDE</strong>
-                <span class="mono-meta">~/.gemini/config/mcp_config.json</span>
-              </div>
-              <span class="ob-copy-pill">Copy MCP Config</span>
-            </button>
+          <pre class="ob-mcp-pre" id="ob-mcp-json-preview"><code>Loading MCP JSON...</code></pre>
+          <div class="ob-mcp-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ob-copy-mcp">Copy MCP JSON</button>
           </div>
         </div>
       </div>
 
       <div class="onboarding-footer">
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-ob-skip">Skip Setup</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-ob-skip">Skip</button>
         <div class="onboarding-nav-btns">
           <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-ob-prev">Back</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-ob-next">Next Step</button>
-          <button type="button" class="btn btn-primary btn-sm hidden" id="btn-ob-launch">Launch CopyIt →</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-ob-next">Continue</button>
+          <button type="button" class="btn btn-primary btn-sm hidden" id="btn-ob-launch">Get Started</button>
         </div>
       </div>
     </div>

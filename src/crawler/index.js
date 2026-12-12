@@ -60,7 +60,8 @@ export async function captureWebsite({
     viewportWidth = 1440,
     viewportHeight = 900,
     shadowDomDeepCapture = true,
-    networkIdleTimeoutMs = 1400
+    networkIdleTimeoutMs = 1400,
+    preferredBrowser = null
   } = options;
 
   const effectiveCrawlMode = crawlMode === 'full' || Number(maxPages) > 1 ? 'full' : 'single';
@@ -128,7 +129,8 @@ export async function captureWebsite({
       headful,
       persistentProfileDir,
       viewportWidth,
-      viewportHeight
+      viewportHeight,
+      preferredBrowser
     });
     browser = launched.browser;
     context = launched.context;
