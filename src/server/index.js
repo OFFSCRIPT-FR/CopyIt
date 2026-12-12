@@ -95,7 +95,8 @@ app.get('/api/system/status', (_req, res) => {
 });
 
 app.post('/api/clone', (req, res) => {
-  const { url, headful, waitForManualStart, scrollStepDelayMs, snapshotDomFallback, crawlMode, maxPages } = req.body || {};
+  const { url, headful, waitForManualStart, scrollStepDelayMs, snapshotDomFallback, crawlMode, maxPages, staticPreview } =
+    req.body || {};
 
   if (!url || typeof url !== 'string') {
     return res.status(400).json({ error: 'Please provide a valid URL.' });
@@ -122,7 +123,8 @@ app.post('/api/clone', (req, res) => {
     scrollStepDelayMs: Number(scrollStepDelayMs) || 450,
     snapshotDomFallback: Boolean(snapshotDomFallback),
     crawlMode: effectiveCrawlMode,
-    maxPages: normalizedMaxPages
+    maxPages: normalizedMaxPages,
+    staticPreview: staticPreview === undefined ? true : Boolean(staticPreview)
   });
 
   return res.status(202).json(job);

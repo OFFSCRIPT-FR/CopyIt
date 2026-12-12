@@ -14,6 +14,40 @@ const URL_ATTRIBUTES = [
   'data-original'
 ];
 
+export function applyStaticPreviewStrip($) {
+  // Strip modulepreload & script preload links
+  $('link[rel~="modulepreload"]').remove();
+  $('link[rel~="preload"][as="script"]').remove();
+  $('link[rel~="prefetch"][as="script"]').remove();
+
+  // Strip executable framework runtime scripts (<script>, <script type="module">, <script src>)
+  // while preserving structured non-executable data scripts (ld+json, json)
+  $('script').each((_, el) => {
+    const rawType = ($(el).attr('type') || '').trim().toLowerCase();
+    const isExecutable =
+      !rawType ||
+      rawType === 'text/javascript' ||
+      rawType === 'application/javascript' ||
+      rawType === 'module' ||
+      rawType === 'importmap' ||
+      rawType === 'speculationrules';
+    if (isExecutable) {
+      $(el).remove();
+    }
+  });
+
+  // Unlock loading curtain classes / fullscreen static preloaders that rely on JS to dismiss
+  $('html, body').removeClass('is-loading is-landing lenis-stopped');
+  $('.app-loader, #__nuxt-loader, .preloader, .page-loader').remove();
+}
+
+export function stripRuntimeScriptsForStaticPreview(htmlContent) {
+  if (!htmlContent || typeof htmlContent !== 'string') return htmlContent || '';
+  const $ = cheerio.load(htmlContent, { decodeEntities: false });
+  applyStaticPreviewStrip($);
+  return $.html();
+}
+
 /**
  * Rewrites HTML links, media, stylesheets, scripts, importmaps, and inline CSS
  * to relative local paths, removes CSP/SRI blockers, and injects the offline shim.
@@ -25,7 +59,8 @@ export function rewriteHtml({
   shimPath,
   assetPrefix = './',
   fromHtmlRel = 'index.html',
-  routeStaticMap = null
+  routeStaticMap = null,
+  staticPreview = false
 }) {
   const $ = cheerio.load(htmlContent, { decodeEntities: false });
 
@@ -258,6 +293,11 @@ export function rewriteHtml({
       $(el).html(nextCode);
     }
   });
+
+  if (staticPreview) {
+    applyStaticPreviewStrip($);
+    return $.html();
+  }
 
   // Inject runtime interceptor shim as the VERY FIRST element inside <head>
   const shimTag = `<script src="${shimPath}"></script>`;

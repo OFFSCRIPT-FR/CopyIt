@@ -1,4 +1,6 @@
 import { launchCaptureBrowser } from './browserLauncher.js';
+import { discoverRuntimeManifestUrls, prefetchParsedChunksAndManifests } from './chunkScanner.js';
+import { serializeFullDom } from './domSerializer.js';
 import { INIT_TRACKING_SCRIPT } from './initHooks.js';
 import { createNetworkInterceptor } from './networkInterceptor.js';
 import { crawlDiscoveredRoutes, normalizeRoutePath } from './routeCrawler.js';
@@ -217,10 +219,13 @@ export async function captureWebsite({
     await performHoverSweep(page, interceptor.getPendingRequestCount, { onLog });
     throwIfAborted();
 
-    onStatus?.('sweeping_dom', 'Scanning live DOM & hooked workers for deferred assets...');
-    const discoveredUrls = await collectDomDiscoveredUrls(page);
+    onStatus?.('sweeping_dom', 'Scanning live DOM, modulepreloads, & chunk manifests...');
+    const [discoveredUrls, runtimeManifestUrls] = await Promise.all([
+      collectDomDiscoveredUrls(page),
+      discoverRuntimeManifestUrls(page)
+    ]);
     const finalUrl = page.url() || targetUrl;
-    await interceptor.downloadDiscoveredUrls(discoveredUrls, finalUrl);
+    await interceptor.downloadDiscoveredUrls([...discoveredUrls, ...runtimeManifestUrls], finalUrl);
     throwIfAborted();
 
     // Final settle for late WebGL textures / shaders / media streams
@@ -231,14 +236,23 @@ export async function captureWebsite({
     const mainDoc = interceptor.getMainDocument();
     const rawNavForFinalUrl = interceptor.getCapturedHtmlForUrl?.(finalUrl) || '';
     let htmlContent = mainDoc.html || rawNavForFinalUrl || '';
-    const hydratedHtml = await page.content().catch(() => '');
+    const serializedDom = await serializeFullDom(page);
+    const hydratedHtml = serializedDom.html || '';
+
+    if (serializedDom.shadowRootCount > 0 || serializedDom.adoptedSheetCount > 0) {
+      onLog?.(
+        `Serialized ${serializedDom.shadowRootCount} open shadow root(s) & ${serializedDom.adoptedSheetCount} adoptedStyleSheet(s) cleanly.`
+      );
+    }
 
     // Never let prefetches overwrite locked root HTML; when Snapshot Scrolled DOM is requested,
-    // or when manual trigger landed on a CSR/authenticated view whose raw HTML is an empty shell,
-    // use the live hydrated DOM. Preserve pristine SSR HTML (including intro loaders) when rich.
+    // when Shadow DOM / adoptedStyleSheets are active, or when manual trigger landed on a CSR view,
+    // use the serialized live DOM. Preserve pristine SSR HTML (including intro loaders) when rich.
+    const hasShadowOrAdopted = serializedDom.shadowRootCount > 0 || serializedDom.adoptedSheetCount > 0;
     if (
       !htmlContent ||
       snapshotDomFallback ||
+      hasShadowOrAdopted ||
       (manualTriggerUsed && !hasSubstantialSsrBody(htmlContent))
     ) {
       if (hydratedHtml) {
@@ -284,6 +298,16 @@ export async function captureWebsite({
       },
       ...subPages
     ];
+
+    // Parse captured HTML & JS bundles for modulepreloads, manifests, and dynamic import() chunks
+    await prefetchParsedChunksAndManifests({
+      siteDir,
+      htmlContents: pages.map((p) => ({ url: p.url || resolvedBaseUrl, html: p.hydratedHtml || p.htmlContent })),
+      baseUrl: resolvedBaseUrl,
+      interceptor,
+      onLog
+    });
+    throwIfAborted();
 
     const finalStats = interceptor.getStats();
 

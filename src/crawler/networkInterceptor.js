@@ -380,12 +380,22 @@ export function createNetworkInterceptor({
 
   async function downloadDiscoveredUrls(urls, referer) {
     const queue = [];
-    for (const raw of urls) {
-      const normalized = normalizeUrl(raw, referer);
-      if (!normalized || manifest.has(normalized) || streamingUrls.has(normalized) || isBlockedTelemetryUrl(normalized)) {
+    const seen = new Set();
+    for (const rawItem of urls) {
+      const rawUrl = typeof rawItem === 'object' && rawItem !== null ? rawItem.url : rawItem;
+      const itemReferer = (typeof rawItem === 'object' && rawItem !== null && rawItem.referer) || referer;
+      const normalized = normalizeUrl(rawUrl, itemReferer);
+      if (
+        !normalized ||
+        seen.has(normalized) ||
+        manifest.has(normalized) ||
+        streamingUrls.has(normalized) ||
+        isBlockedTelemetryUrl(normalized)
+      ) {
         continue;
       }
-      queue.push(normalized);
+      seen.add(normalized);
+      queue.push({ url: normalized, referer: itemReferer });
     }
 
     const concurrency = 6;
@@ -393,7 +403,7 @@ export function createNetworkInterceptor({
     const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
       while (index < queue.length) {
         const target = queue[index++];
-        await streamDownloadToDisk(target, 'other', referer, 20_000);
+        await streamDownloadToDisk(target.url, 'other', target.referer, 20_000);
       }
     });
     await Promise.allSettled(workers);

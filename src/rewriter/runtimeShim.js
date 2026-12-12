@@ -97,7 +97,48 @@ export async function writeRuntimeShim({ siteDir, originalBaseUrl, manifest }) {
 
   const urlMap = buildUnifiedManifestMap(manifest, originalBaseUrl);
   const manifestJson = JSON.stringify(urlMap, null, 2);
-  await fsp.writeFile(path.join(cloneDir, 'manifest.json'), manifestJson, 'utf8');
+
+  const hostProtocols = {};
+  const hostOrigins = {};
+  const localPathToUrl = {};
+  let parsedOrigin = '';
+  try {
+    const baseParsed = new URL(originalBaseUrl);
+    parsedOrigin = baseParsed.origin;
+    hostProtocols[baseParsed.hostname] = baseParsed.protocol;
+    hostOrigins[baseParsed.hostname] = baseParsed.origin;
+  } catch {}
+  for (const entry of manifest.values()) {
+    if (entry.localPath && entry.url) {
+      localPathToUrl[entry.localPath] = entry.url;
+    }
+    try {
+      const u = new URL(entry.url);
+      if (u.hostname && !hostProtocols[u.hostname]) {
+        hostProtocols[u.hostname] = u.protocol;
+      }
+      if (u.hostname && !hostOrigins[u.hostname]) {
+        hostOrigins[u.hostname] = u.origin;
+      }
+    } catch {}
+  }
+
+  const originMapJson = JSON.stringify(
+    {
+      baseUrl: originalBaseUrl,
+      origin: parsedOrigin,
+      hostProtocols,
+      hostOrigins,
+      localPathToUrl
+    },
+    null,
+    2
+  );
+
+  await Promise.all([
+    fsp.writeFile(path.join(cloneDir, 'manifest.json'), manifestJson, 'utf8'),
+    fsp.writeFile(path.join(cloneDir, 'origin-map.json'), originMapJson, 'utf8')
+  ]);
 
   const serializedMap = JSON.stringify(urlMap).replace(/<\/script/gi, '<\\/script');
   const serializedBase = JSON.stringify(originalBaseUrl);

@@ -43,6 +43,8 @@ export async function rewriteCapturedSite({
     if (idx === 0) routeStaticMap.set('/', 'index.html');
   });
 
+  const previewStaticRoot = path.join(path.dirname(siteDir), '.preview-static');
+
   for (const pageItem of pageList) {
     const relHtml = pageItem._staticRel || 'index.html';
     const depth = relHtml === 'index.html' ? 0 : relHtml.split('/').length - 1;
@@ -56,12 +58,32 @@ export async function rewriteCapturedSite({
       shimPath: pageShimPath || shimPath,
       assetPrefix: prefix,
       fromHtmlRel: relHtml,
-      routeStaticMap
+      routeStaticMap,
+      staticPreview: false
     });
 
     const absOut = path.join(siteDir, relHtml);
     await fsp.mkdir(path.dirname(absOut), { recursive: true });
     await fsp.writeFile(absOut, rewritten, 'utf8');
+
+    // Generate Safe Static / Hybrid Preview HTML from the richest serialized DOM
+    // (preserving Declarative Shadow DOM & adoptedStyleSheets with runtime scripts stripped)
+    const staticSourceHtml = pageItem.hydratedHtml || pageItem.htmlContent;
+    if (staticSourceHtml) {
+      const staticPreviewHtml = rewriteHtml({
+        htmlContent: staticSourceHtml,
+        baseUrl: pageItem.url || baseUrl,
+        manifest,
+        shimPath: pageShimPath || shimPath,
+        assetPrefix: prefix,
+        fromHtmlRel: relHtml,
+        routeStaticMap,
+        staticPreview: true
+      });
+      const absPreviewOut = path.join(previewStaticRoot, relHtml);
+      await fsp.mkdir(path.dirname(absPreviewOut), { recursive: true });
+      await fsp.writeFile(absPreviewOut, staticPreviewHtml, 'utf8');
+    }
   }
 
   onLog?.(

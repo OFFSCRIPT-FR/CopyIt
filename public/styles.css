@@ -86,10 +86,12 @@
   box-sizing: border-box;
 }
 
-html, body {
+html, body, #root {
   margin: 0;
   padding: 0;
+  width: 100%;
   height: 100%;
+  overflow: hidden;
   background: var(--bg-shell);
   color: var(--text-primary);
   font-family: var(--font-sans);
@@ -97,6 +99,39 @@ html, body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Subtle ultra-thin minimalist dark scrollbars matching matte UI */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #22242a transparent;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #22242a;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #32353e;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .hidden {
@@ -149,9 +184,12 @@ a:focus-visible {
    ========================================================================== */
 
 .app-shell {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  height: 100dvh;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
   width: 100%;
   background: var(--bg-shell);
   overflow: hidden;
@@ -187,7 +225,7 @@ a:focus-visible {
   margin: 0 !important;
   border-radius: 0 !important;
   border: none !important;
-  height: 100dvh;
+  height: 100%;
 }
 
 .app-shell.is-studio-fullscreen .stage[data-view="studio"] {
@@ -195,7 +233,7 @@ a:focus-visible {
 }
 
 .app-shell.is-studio-fullscreen .studio-shell {
-  height: 100dvh;
+  height: 100%;
   border-radius: 0;
   border: none;
 }
@@ -207,8 +245,9 @@ a:focus-visible {
 .sidebar {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
   padding: 14px 12px 12px;
   gap: 10px;
   background: var(--bg-shell);
@@ -818,6 +857,9 @@ a:focus-visible {
 
 .stage[data-view="studio"] {
   padding: 16px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .view {
@@ -829,7 +871,11 @@ a:focus-visible {
 .view-studio {
   max-width: none;
   width: 100%;
+  flex: 1;
+  min-height: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .stage[data-view="capture"] .view-capture,
@@ -2520,10 +2566,11 @@ a:focus-visible {
    ========================================================================== */
 
 .studio-shell {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 122px);
-  min-height: 540px;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
@@ -2961,6 +3008,7 @@ a:focus-visible {
 }
 
 .app-footer {
+  flex-shrink: 0;
   padding: 8px 22px;
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-panel);
@@ -2992,6 +3040,7 @@ a:focus-visible {
    ========================================================================== */
 
 .desktop-titlebar {
+  flex-shrink: 0;
   height: 36px;
   width: 100%;
   display: flex;
@@ -3004,18 +3053,12 @@ a:focus-visible {
   -webkit-app-region: drag;
 }
 
-body.is-desktop .app-shell {
-  height: calc(100dvh - 36px);
-}
-
-body.is-desktop .sidebar {
-  height: calc(100dvh - 36px);
-}
-
+body.is-desktop .app-shell,
+body.is-desktop .sidebar,
 body.is-desktop .app-shell.is-studio-fullscreen,
 body.is-desktop .app-shell.is-studio-fullscreen .main-canvas,
 body.is-desktop .app-shell.is-studio-fullscreen .studio-shell {
-  height: calc(100dvh - 36px);
+  height: 100%;
 }
 
 .desktop-titlebar-left {

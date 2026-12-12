@@ -1,3 +1,5 @@
+import { discoverRuntimeManifestUrls } from './chunkScanner.js';
+import { serializeFullDom } from './domSerializer.js';
 import {
   collectDomDiscoveredUrls,
   performScrollPass,
@@ -206,9 +208,12 @@ export async function crawlDiscoveredRoutes({
     });
     throwIfAborted?.();
 
-    const subDiscovered = await collectDomDiscoveredUrls(page);
+    const [subDiscovered, runtimeUrls] = await Promise.all([
+      collectDomDiscoveredUrls(page),
+      discoverRuntimeManifestUrls(page)
+    ]);
     const subUrl = page.url() || route.url;
-    await interceptor.downloadDiscoveredUrls(subDiscovered, subUrl);
+    await interceptor.downloadDiscoveredUrls([...subDiscovered, ...runtimeUrls], subUrl);
     await waitForNetworkSettle(interceptor.getPendingRequestCount, { quietMs: 700, maxWaitMs: 5_000 });
     await interceptor.waitForInFlight();
     throwIfAborted?.();
@@ -229,9 +234,11 @@ export async function crawlDiscoveredRoutes({
 
     const subMainDoc = interceptor.getMainDocument();
     const rawSubForUrl = interceptor.getCapturedHtmlForUrl?.(subUrl) || '';
-    const subHydrated = await page.content().catch(() => '');
+    const serializedSub = await serializeFullDom(page);
+    const subHydrated = serializedSub.html || '';
+    const hasShadowOrAdopted = serializedSub.shadowRootCount > 0 || serializedSub.adoptedSheetCount > 0;
     let subHtml = subMainDoc.html || rawSubForUrl || '';
-    if (!subHtml || snapshotDomFallback) {
+    if (!subHtml || snapshotDomFallback || hasShadowOrAdopted) {
       if (subHydrated) subHtml = subHydrated;
     }
 
